@@ -36,6 +36,9 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Test
+        env:
+          # The two-minute script of the demo runs in real time on Linux only.
+          COMPORTA_DEMO_REALTIME: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
         run: go test -timeout 20m ./...
       - name: Privacy canary
         run: go test -count=1 ./internal/testkit ./tests/privacy
@@ -60,6 +63,30 @@ jobs:
       # of its release; the committed output must be exactly what they produce.
       - name: Regenerate the panel templates and stylesheet and require no diff
         run: bash scripts/panel-assets.sh --check
+
+  demo-recordings:
+    name: Demo recording
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Install ttyd and ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ttyd ffmpeg
+      # VHS is pinned by the checksum of its release; every milestone must
+      # appear on the recorded terminal before the tape can end.
+      - name: Render the demo tape and validate the recording
+        env:
+          DEMO_RECORDINGS_DIR: ${{ runner.temp }}/demo-recording
+        run: bash scripts/demo-recordings.sh --check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-recording
+          path: ${{ runner.temp }}/demo-recording/demo.gif
+          if-no-files-found: error
 
   race:
     name: Race detector

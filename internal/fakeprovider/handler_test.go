@@ -268,3 +268,71 @@ func TestFakeRefusesTheOtherProtocol(t *testing.T) {
 		}
 	}
 }
+
+func TestDynamicScenarioOverridesByModel(t *testing.T) {
+	controller := NewController()
+	server := startFake(t, Options{ByModel: map[string]Scenario{"fake-gpt": ScenarioRateLimit}, Dynamic: controller})
+	body := `{"model":"fake-gpt"}`
+	if response, _ := post(t, server.URL+"/v1/chat/completions", body); response.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("without a dynamic scenario ByModel applies, got %d", response.StatusCode)
+	}
+	if err := controller.Set("fake-gpt", ScenarioOverload); err != nil {
+		t.Fatal(err)
+	}
+	if response, _ := post(t, server.URL+"/v1/chat/completions", body); response.StatusCode != 529 {
+		t.Fatalf("the dynamic scenario comes first, got %d", response.StatusCode)
+	}
+	controller.Clear("fake-gpt")
+	if response, _ := post(t, server.URL+"/v1/chat/completions", body); response.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("clearing returns to ByModel, got %d", response.StatusCode)
+	}
+	if err := controller.Set("fake-gpt", Scenario("explode")); err == nil {
+		t.Fatal("an unknown scenario was accepted")
+	}
+}
+
+func TestDynamicScenarioCannotBeSelectedByRequest(t *testing.T) {
+	controller := NewController()
+	server := startFake(t, Options{Dynamic: controller})
+	request, err := http.NewRequest(http.MethodPost, server.URL+"/v1/chat/completions?scenario=overload",
+		strings.NewReader(`{"model":"fake-gpt","scenario":"overload"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("X-Scenario", "overload")
+	request.Header.Set("Content-Type", "application/json")
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("a request selected a scenario: %d", response.StatusCode)
+	}
+	if _, ok := controller.ScenarioFor("fake-gpt"); ok {
+		t.Fatal("a request changed the controller")
+	}
+}
+
+func TestConcurrentScenarioSwitch(t *testing.T) {
+	controller := NewController()
+	server := startFake(t, Options{Dynamic: controller})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 200 {
+			scenario := ScenarioSuccess
+			if i%2 == 0 {
+				scenario = ScenarioOverload
+			}
+			_ = controller.Set("fake-gpt", scenario)
+		}
+	}()
+	for range 20 {
+		response, _ := post(t, server.URL+"/v1/chat/completions", `{"model":"fake-gpt"}`)
+		if response.StatusCode != http.StatusOK && response.StatusCode != 529 {
+			t.Fatalf("unexpected status %d", response.StatusCode)
+		}
+	}
+	<-done
+}

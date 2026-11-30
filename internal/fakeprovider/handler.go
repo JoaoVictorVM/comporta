@@ -28,6 +28,9 @@ type Options struct {
 	// a fallback chain: the first model overloaded, the next one answering.
 	// It is fixed when the handler is created, like Scenario.
 	ByModel map[string]Scenario
+	// Dynamic is consulted first, on every request, for a scenario the owning
+	// process changes while running. Nothing in a request reaches it.
+	Dynamic ScenarioSource
 	// SlowDelay is the wait between events of the slow-stream scenario.
 	SlowDelay time.Duration
 	// Sleep replaces the wait, so that tests can hold or release events.
@@ -100,10 +103,7 @@ func (h *handler) serveConversation(w http.ResponseWriter, r *http.Request, body
 		writeError(w, anthropic, http.StatusBadRequest, "invalid_request_error", message)
 		return
 	}
-	scenario := h.options.Scenario
-	if chosen, ok := h.options.ByModel[parsed.Model]; ok {
-		scenario = chosen
-	}
+	scenario := resolveScenario(h.options, parsed.Model)
 	if !parsed.Stream && scenario == ScenarioStreamErrorBeforeChunk {
 		writeError(w, anthropic, 529, "overloaded_error", "fake overload")
 		return

@@ -24,6 +24,21 @@ const (
 // ErrComponentStopped reports that a supervised worker or server ended on its own.
 var ErrComponentStopped = errors.New("a supervised component stopped unexpectedly")
 
+// ErrProxyListen and ErrAdminListen tell which listener could not be bound, so
+// a caller can explain the failure in its own terms.
+var (
+	ErrProxyListen = errors.New("proxy listener unavailable")
+	ErrAdminListen = errors.New("admin listener unavailable")
+)
+
+type listenError struct {
+	kind    error
+	message string
+}
+
+func (e *listenError) Error() string        { return e.message }
+func (e *listenError) Is(target error) bool { return target == e.kind }
+
 // Worker is a background component supervised with the servers. It must return
 // when its context ends.
 type Worker func(ctx context.Context) error
@@ -66,13 +81,13 @@ func Open(ctx context.Context, options Options) (*Runtime, error) {
 	proxyAddr := net.JoinHostPort(listeners.Proxy.Bind, strconv.FormatInt(listeners.Proxy.Port, 10))
 	proxyListener, err := config.Listen(ctx, "tcp", proxyAddr)
 	if err != nil {
-		return nil, fmt.Errorf("could not open the proxy listener on %s", proxyAddr)
+		return nil, &listenError{ErrProxyListen, fmt.Sprintf("could not open the proxy listener on %s", proxyAddr)}
 	}
 	adminAddr := net.JoinHostPort(listeners.Admin.Bind, strconv.FormatInt(listeners.Admin.Port, 10))
 	adminListener, err := config.Listen(ctx, "tcp", adminAddr)
 	if err != nil {
 		_ = proxyListener.Close()
-		return nil, fmt.Errorf("could not open the admin listener on %s", adminAddr)
+		return nil, &listenError{ErrAdminListen, fmt.Sprintf("could not open the admin listener on %s", adminAddr)}
 	}
 	return &Runtime{options: options, proxy: proxyListener, admin: adminListener}, nil
 }
