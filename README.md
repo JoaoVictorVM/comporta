@@ -2,7 +2,7 @@
 
 Open-source LLM gateway, in development.
 
-**Current state:** this repository delivers the configuration runtime, the app key lifecycle, the request proxy, usage metering, per-app and per-user limits and budgets, a loop guard for runaway agents, sensitive data detection with redaction and blocking, limit policies (block, downgrade and warn, allowed models and output caps), fallback routing across a chain of models of the same API format, an exact-match response cache in memory, operator commands (pause, resume, user deletion and usage queries) through an authenticated admin API, a read-only admin panel with live updates, alerts to signed webhooks, Discord, Slack and ntfy, and observability: Prometheus metrics on the admin listener, optional OpenTelemetry traces and a Compose profile with Prometheus, Grafana and Jaeger. `comporta serve` opens the proxy and admin listeners and forwards SDK traffic to the configured providers, with authentication, streaming, hot reload and a built-in fake provider.
+**Current state:** this repository delivers the configuration runtime, the app key lifecycle, the request proxy, usage metering, per-app and per-user limits and budgets, a loop guard for runaway agents, sensitive data detection with redaction and blocking, limit policies (block, downgrade and warn, allowed models and output caps), fallback routing across a chain of models of the same API format, an exact-match response cache in memory, operator commands (pause, resume, user deletion and usage queries) through an authenticated admin API, a read-only admin panel with live updates, alerts to signed webhooks, Discord, Slack and ntfy, observability: Prometheus metrics on the admin listener, optional OpenTelemetry traces and a Compose profile with Prometheus, Grafana and Jaeger, and a self-contained demo (`comporta demo`) that shows the protections on simulated traffic. `comporta serve` opens the proxy and admin listeners and forwards SDK traffic to the configured providers, with authentication, streaming, hot reload and a built-in fake provider.
 
 **Not implemented yet:** fallback to a model of another API format. Its settings are validated and made available **without taking effect**, so do not rely on it as protection.
 
@@ -17,6 +17,7 @@ comporta keys list [--config path]                 # lists keys without revealin
 comporta keys revoke <key-id> [--config path]      # revokes a key
 comporta serve [--config path]                     # runs the proxy and admin listeners until interrupted
 comporta serve --reset-user-history                # recovery from a lost hmac.key, see End users
+comporta demo                                      # self-contained demo: gateway, panel and simulated traffic
 comporta fake-provider [--port 9090] [--bind ip] [--scenario name]  # local imitation of both provider APIs
 comporta pause <app> | --all                       # stops new requests until resumed, see Operations
 comporta resume <app> | --all                      # restores traffic
@@ -30,6 +31,40 @@ comporta admin reset-token                         # new admin token, gateway st
 `config validate` exits 0 when the file is valid and 1 with a list of errors otherwise. Results go to stdout and diagnostics to stderr. The structural mode is meant for CI: it checks the format of secret references, but it does not prove that a secret exists or that a provider works.
 
 The path comes from the positional argument or `--config`, and defaults to `comporta.yaml` in the working directory. Giving both with different files is an error.
+
+## Demo
+
+```sh
+go build -o comporta ./cmd/comporta
+./comporta demo
+```
+
+![comporta demo: two minutes of simulated traffic, each protection printed as it happens](docs/assets/demo.gif)
+
+`comporta demo` needs no configuration, no provider key and no network. It starts the gateway on `127.0.0.1:8080` and the panel on `127.0.0.1:8081`, answered by the built-in fake provider on a random loopback port, and prints:
+
+```text
+Demo running. Open http://localhost:8081 (token: <64 hex characters>). Simulation: 2 minutes. Ctrl+C to stop.
+```
+
+Open the URL and sign in with the token. For two minutes a simulator sends real requests through the proxy for three apps and 40 synthetic users, and prints one line as each protection takes effect:
+
+| Time | What happens | Where to see it |
+|---|---|---|
+| 0 to 15 s | Every user sends a request | Overview, Apps, Users, Requests, Providers |
+| 15 s | One user of `support-demo` passes its limit of 3 requests per minute and is blocked | Requests, outcome `blocked` |
+| 25 s | `budget-demo` passes its daily budget; premium calls are downgraded to the economy model | Requests, outcome `downgraded` |
+| 40 s | An agent of `agent-demo` repeats the same step with a growing context and is cut | Requests and Events, `loop_cut` |
+| 60 to 90 s | The primary model answers 529; requests continue on the fallback model | Requests and Events, `fallback`; Providers |
+| 120 s | Traffic stops; the panel stays available until Ctrl+C | Every screen |
+
+Each line is printed only after the result is stored and visible in the panel. If an expected result does not appear within 5 seconds, the demo stops with exit code 1 instead of showing a partial run.
+
+Everything lives in a private temporary directory: the generated configuration, the database, the identity key, three app keys that are never shown and the admin token. Ctrl+C drains requests in flight, stops the gateway and removes the directory, so the token printed is useless once the command ends. The demo fails at once, and removes everything, if port 8080 or 8081 is in use.
+
+The demo takes no flags and refuses `--config`. Cache, alerts, sensitive data detection, cross-provider translation and the distributed mode are not part of it.
+
+The GIF above is generated, never edited: `task demo-recordings` renders `docs/recordings/demo.tape` with a pinned VHS (it needs ttyd, ffmpeg and ports 8080 and 8081 free), and CI renders the same tape on every change and fails if any line of the script does not appear.
 
 ## Getting started
 

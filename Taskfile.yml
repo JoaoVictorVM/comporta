@@ -45,6 +45,16 @@ tasks:
     cmds:
       - bash scripts/panel-assets.sh --check
 
+  demo-recordings:
+    desc: Regenerate the README recording of comporta demo with the pinned VHS (downloaded once into bin/ and checked by its checksum); needs ttyd, ffmpeg and ports 8080 and 8081 free
+    cmds:
+      - bash scripts/demo-recordings.sh
+
+  demo-recordings-check:
+    desc: Render the demo tape in a temporary directory and fail if a milestone never appears or the GIF is invalid
+    cmds:
+      - bash scripts/demo-recordings.sh --check
+
   test:
     desc: Run the test suite
     cmds:
