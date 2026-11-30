@@ -53,6 +53,10 @@ func NewSecret() (Key, string, error) {
 // ValidAppName applies the key store's rule for app names.
 func ValidAppName(name string) bool { return validAppName(name) }
 
+// EnsurePrivateDir creates a directory only its owner can read, with an
+// inherited ACL on Windows. An existing directory is left untouched.
+func EnsurePrivateDir(dir string) error { return ensurePrivateDir(dir) }
+
 // ValidID applies the key store's rule for key identifiers.
 func ValidID(id string) bool { return validID(id) }
 
