@@ -3,6 +3,7 @@ package fakeprovider
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -49,6 +50,63 @@ func ParseScenario(name string) (Scenario, error) {
 		}
 	}
 	return "", fmt.Errorf("unknown scenario; use one of %v", Scenarios())
+}
+
+// ScenarioSource gives the scenario of a model at the moment of a request. It
+// belongs to the process that created the handler.
+type ScenarioSource interface {
+	ScenarioFor(model string) (Scenario, bool)
+}
+
+// resolveScenario applies the precedence: the dynamic source, then ByModel,
+// then the default scenario.
+func resolveScenario(options Options, model string) Scenario {
+	if options.Dynamic != nil {
+		if chosen, ok := options.Dynamic.ScenarioFor(model); ok {
+			return chosen
+		}
+	}
+	if chosen, ok := options.ByModel[model]; ok {
+		return chosen
+	}
+	return options.Scenario
+}
+
+// Controller is a ScenarioSource changed in place, safe for concurrent use.
+type Controller struct {
+	mu      sync.RWMutex
+	byModel map[string]Scenario
+}
+
+// NewController returns a controller with no model set.
+func NewController() *Controller {
+	return &Controller{byModel: map[string]Scenario{}}
+}
+
+// Set makes a model answer with a scenario until changed or cleared.
+func (c *Controller) Set(model string, scenario Scenario) error {
+	if _, err := ParseScenario(string(scenario)); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.byModel[model] = scenario
+	return nil
+}
+
+// Clear returns a model to the fixed scenarios of the handler.
+func (c *Controller) Clear(model string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.byModel, model)
+}
+
+// ScenarioFor implements ScenarioSource.
+func (c *Controller) ScenarioFor(model string) (Scenario, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	scenario, ok := c.byModel[model]
+	return scenario, ok
 }
 
 // Deterministic token counts of every fixture.
