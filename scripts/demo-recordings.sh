@@ -69,8 +69,9 @@ fi
 
 out="${DEMO_RECORDINGS_DIR:-$(mktemp -d)}"
 mkdir -p "$out"
-sed "s#^Output docs/assets/demo.gif\$#Output $out/demo.gif#" "$tape" > "$out/demo.tape"
-if ! grep -q "^Output $out/demo.gif\$" "$out/demo.tape"; then
+# VHS reads an unquoted absolute path as commands, so the path is quoted.
+sed "s#^Output docs/assets/demo.gif\$#Output \"$out/demo.gif\"#" "$tape" > "$out/demo.tape"
+if ! grep -qF "Output \"$out/demo.gif\"" "$out/demo.tape"; then
   echo "the tape does not write docs/assets/demo.gif" >&2
   exit 1
 fi
