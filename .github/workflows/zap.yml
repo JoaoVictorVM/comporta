@@ -1,0 +1,88 @@
+name: ZAP
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  panel:
+    name: Panel scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Build the harness
+        run: go test -c -o "$RUNNER_TEMP/security.test" ./tests/security
+      # The panel serves synthetic data on an ephemeral loopback port. The
+      # session cookie goes to ZAP through a private file and is never printed.
+      - name: Start the ephemeral panel
+        run: |
+          dir="$RUNNER_TEMP/zap"
+          mkdir -p "$dir/report"
+          chmod 0777 "$dir/report"
+          COMPORTA_ZAP_DIR="$dir" "$RUNNER_TEMP/security.test" -test.run '^TestServeForZAP$' -test.v -test.timeout 50m > "$RUNNER_TEMP/harness.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/harness.pid"
+          for _ in $(seq 1 60); do
+            [ -s "$dir/cookie" ] && [ -s "$dir/url" ] && exit 0
+            sleep 1
+          done
+          echo "the panel did not start" >&2
+          cat "$RUNNER_TEMP/harness.log" >&2
+          exit 1
+      - name: Scan the panel
+        run: |
+          dir="$RUNNER_TEMP/zap"
+          cookie="$(cat "$dir/cookie")"
+          echo "::add-mask::$cookie"
+          # The replacer rule adds the session cookie to every request ZAP sends.
+          docker run --rm --network host --user root \
+            -v "$GITHUB_WORKSPACE/quality:/zap/plan:ro" \
+            -v "$dir/report:/zap/wrk/report" \
+            -e ZAP_TARGET="$(cat "$dir/url")" \
+            -e ZAP_COOKIE="$cookie" \
+            ghcr.io/zaproxy/zaproxy:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
+            sh -c 'zap.sh -cmd \
+              -config "replacer.full_list(0).description=session" \
+              -config "replacer.full_list(0).enabled=true" \
+              -config "replacer.full_list(0).matchtype=REQ_HEADER" \
+              -config "replacer.full_list(0).matchstr=Cookie" \
+              -config "replacer.full_list(0).regex=false" \
+              -config "replacer.full_list(0).replacement=$ZAP_COOKIE" \
+              -autorun /zap/plan/zap-plan.yaml'
+      # The harness then checks that the session survived the whole scan and
+      # that no credential is in the report, and exits.
+      - name: Confirm the session and the report
+        if: always()
+        run: |
+          touch "$RUNNER_TEMP/zap/done"
+          wait_for=$(cat "$RUNNER_TEMP/harness.pid")
+          for _ in $(seq 1 60); do
+            kill -0 "$wait_for" 2>/dev/null || break
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/harness.log"
+          grep -q '^--- PASS: TestServeForZAP' "$RUNNER_TEMP/harness.log"
+      - name: Fail on Medium or High findings
+        run: >-
+          go run ./cmd/qualitygate sarif
+          -report "$RUNNER_TEMP/zap/report/zap-report.sarif.json"
+          -rules quality/zap-rules.conf
+          | tee "$RUNNER_TEMP/zap/report/gate.json"
+      - name: Stop the panel
+        if: always()
+        run: kill "$(cat "$RUNNER_TEMP/harness.pid")" 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zap-report
+          path: ${{ runner.temp }}/zap/report/
+          if-no-files-found: ignore

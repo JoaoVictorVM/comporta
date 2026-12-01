@@ -4,6 +4,8 @@ vars:
   GOVULNCHECK_VERSION: v1.9.0
   GITLEAKS_VERSION: v8.30.1
   GREMLINS_VERSION: v0.7.0
+  GOLANGCI_LINT_VERSION: v2.15.0
+  GOSEC_VERSION: v2.30.0
   CRITICAL_PACKAGES: ./internal/limits,./internal/auth,./internal/responsecache,./internal/proxy
 
 tasks:
@@ -33,9 +35,24 @@ tasks:
       - test -z "$(gofmt -l .)"
 
   lint:
-    desc: Run static checks
+    desc: Run go vet and golangci-lint with the pinned version
     cmds:
       - go vet ./...
+      - go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{{.GOLANGCI_LINT_VERSION}} run ./...
+
+  security:
+    desc: Run gosec (G104 is covered by errcheck in lint), govulncheck, gitleaks and the workflow and threat model checks
+    cmds:
+      - go run github.com/securego/gosec/v2/cmd/gosec@{{.GOSEC_VERSION}} -quiet -exclude=G104 ./...
+      - task: vuln
+      - task: secrets
+      - go run ./cmd/qualitygate workflows
+      - go run ./cmd/qualitygate threats
+
+  zap:
+    desc: Scan an ephemeral panel with OWASP ZAP as CI does. Linux only, needs Docker with host networking
+    cmds:
+      - bash scripts/zap.sh
 
   panel-assets:
     desc: Regenerate the panel templates and stylesheet with the pinned templ and Tailwind standalone CLI (downloaded once into bin/ and checked by its checksum)

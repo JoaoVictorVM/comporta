@@ -1,0 +1,69 @@
+# Threat model
+
+This document lists what Comporta protects, where the trust boundaries are, and which control answers each threat. Every threat names at least one test that exists in this repository. CI parses the table below and fails when a linked file or test function disappears (`go run ./cmd/qualitygate threats`), so the model cannot silently drift from the code.
+
+The model uses STRIDE: Spoofing, Tampering, Repudiation, Information disclosure, Denial of service and Elevation of privilege.
+
+## Assets
+
+| Asset | Where it lives | Why it matters |
+|---|---|---|
+| Provider API keys | Environment, `.env` or secret files, in memory while running | Whoever holds them spends the operator's money |
+| App keys | Shown once at creation; only their SHA-256 is stored in `keys.json` | They authorize apps to spend through the gateway |
+| Admin token and sessions | Digest on disk; session cookie in the browser | They control pause, user deletion, usage and the panel |
+| Prompt and response content | In memory during a request; never persisted | It may contain personal data and secrets |
+| End-user identifiers | Raw only inside the request; stored as an HMAC per app | They link usage to people |
+| Identity key (`hmac.key`) | Data directory, private file | It turns identifiers into stable pseudonyms |
+| Budgets, limits and the usage journal | SQLite, or Postgres and Redis with replicas | They are the financial protection |
+| Release artifacts | GitHub Releases and GHCR | Users run them with access to all of the above |
+
+## Trust boundaries
+
+1. **Apps to the proxy listener.** Untrusted network input. Every request is authenticated by app key before any provider call.
+2. **Operator to the admin listener.** The admin API, the panel and `/metrics` are served only there, behind the admin token or a session.
+3. **Gateway to providers.** Responses are untrusted: sizes, framing, headers and error bodies are validated before reaching the app.
+4. **Gateway to its storage.** Files in the data directory must be private to the service user; shared stores are reached with credentials from secret references.
+5. **Gateway to alert channels and telemetry collectors.** Outbound only, with allowlisted payloads that never contain content or raw identities.
+6. **Contributors to the repository and the release pipeline.** Pull requests run without write permissions or secrets; releases are built, signed and attested only from protected tags.
+
+## Threats
+
+| ID | STRIDE | Threat | Control | Tests |
+|---|---|---|---|---|
+| T01 | Spoofing | An attacker guesses or replays an app key | 256-bit random keys, SHA-256 digests compared in constant time over every record, revocation within two seconds | `internal/auth/authenticator_test.go:TestComparisonVisitsEveryDigest`, `internal/auth/authenticator_test.go:TestRevokedKeyRejected`, `internal/keys/manager_test.go:TestRevocationVisibleWithinTwoSeconds` |
+| T02 | Spoofing | Brute force of app keys from one address | Failure window per connection address, cooldown that a valid key cannot bypass, forwarded headers ignored | `internal/auth/ipguard_test.go:TestTwentyFirstAttemptIsBlocked`, `internal/auth/ipguard_test.go:TestValidKeyCannotBypassIPBlock`, `internal/auth/http_test.go:TestForwardedHeadersCannotChangeIP` |
+| T03 | Spoofing | Brute force spread across replicas | Shared failure windows keyed by an HMAC of the address; storage failure refuses the attempt | `internal/auth/distributed_test.go:TestSharedGuardBlocksAfterThreshold`, `internal/auth/distributed_test.go:TestSharedGuardRefusesWhenStorageFails` |
+| T04 | Spoofing | Ambiguous credentials authenticate one way and are read another way later | Two credentials, repeated headers or a credential of the wrong format are refused | `internal/auth/http_test.go:TestAmbiguousCredentialsRejected`, `internal/auth/http_test.go:TestCredentialMustMatchTheRouteFormat` |
+| T05 | Spoofing | Guessing the admin token or riding an admin session from another site | Token stored as digest, failure block, token never in URLs, exact Origin on state changes, HttpOnly SameSite=Strict cookie | `internal/admin/http_test.go:TestAdminTenthFailureArmsBlock`, `internal/admin/http_test.go:TestAdminRejectsTokenInURL`, `internal/admin/session_test.go:TestSessionOriginRequired`, `internal/admin/session_test.go:TestSessionCookieFlags` |
+| T06 | Spoofing | A Host header points the listeners at another name (DNS rebinding) | Host allowlist on both listeners, forwarded host ignored | `internal/server/host_test.go:TestHostAllowlistBothListeners`, `internal/server/host_test.go:TestForwardedHostIgnored` |
+| T07 | Tampering | A request reaches an upstream path that is not an LLM endpoint | Exact route allowlist, encoded and absolute targets rejected | `internal/server/routes_test.go:TestOnlyExactProxyRoutesAllowed`, `internal/server/routes_test.go:TestEncodedPathCannotBypassAllowlist`, `internal/server/routes_test.go:TestAbsoluteAndAuthorityTargetsAreRejected` |
+| T08 | Tampering | An upstream redirect or header changes where credentials go or what the client sees | Redirects never followed, header allowlist, provider cannot spoof policy headers | `internal/proxy/handler_test.go:TestRedirectNeverFollowed`, `internal/proxy/transport_test.go:TestHeadersAllowlistAndProviderCredential`, `internal/proxy/policy_test.go:TestUpstreamCannotSpoofPolicyHeader` |
+| T09 | Tampering | A malformed configuration silently changes protection | Strict YAML (duplicates, unknown keys, aliases refused), invalid reload keeps the previous generation | `internal/config/loader_test.go:TestRejectDuplicateAndUnknownKeys`, `internal/config/loader_test.go:TestRejectAliasesAndMultipleDocuments`, `internal/config/manager_test.go:TestInvalidReloadKeepsPrevious` |
+| T10 | Tampering | Files in the data directory are replaced or made readable by others | Private modes and ACLs, symlinks and reparse points refused, atomic replacement | `internal/keys/atomic_unix_test.go:TestStoreRejectsSymlinksAndBroadPermissions`, `internal/keys/atomic_test.go:TestAtomicReplacementReadersSeeCompleteJSON`, `internal/useridentity/keyfile_unix_test.go:TestKeySymlinkAndFIFORejected` |
+| T11 | Tampering | Redaction or rehydration corrupts the JSON sent to the provider or the client | Byte-preserving patches on parsed spans, fuzzed for validity | `internal/proxy/fuzz_test.go:FuzzSensitivePatchesJSON`, `internal/proxy/fuzz_test.go:FuzzRehydrationJSON`, `internal/proxy/fuzz_test.go:FuzzJSONSpansAndPatchPreservation` |
+| T12 | Tampering | A cached response is replayed to another app, user or configuration | Keys bound to app, user namespace, model and generation; purges stop captures already running | `internal/responsecache/property_test.go:TestCacheIsolationProperty`, `internal/responsecache/property_test.go:TestPurgePreventsLatePublishProperty`, `internal/proxy/cache_test.go:TestCacheUserIsolationByDefault` |
+| T13 | Repudiation | Spend happens without a durable record, or a crash charges twice | Admission and settlement journaled before and after each call; recovery is idempotent | `internal/storage/sqlite/crash_test.go:TestCrashRecoveryDoesNotDoubleCharge`, `internal/storage/sqlite/crash_test.go:TestCrashDuringRecoveryIsIdempotent`, `internal/limits/property_test.go:TestReleaseSettlementConservation` |
+| T14 | Repudiation | An operator action leaves no trace | Pause and its event are committed together | `internal/storage/sqlite/admin_test.go:TestPauseAndEventCommitTogether` |
+| T15 | Information disclosure | Prompt content or raw user IDs leak into records, logs, metrics, traces, alerts or the panel | Allowlisted projections, canary traffic checked across every channel | `tests/privacy/canary_test.go:TestCanaryInventoryMatchesTheRepository`, `tests/privacy/canary_telemetry_test.go:TestCanaryAbsentFromMetricsTracesAndLogs`, `tests/privacy/canary_panel_test.go:TestPanelCanaryAbsentFromHTMLSSEAssetsAndLogs`, `tests/privacy/canary_alerts_test.go:TestCanaryAbsentFromEveryAlertSurface` |
+| T16 | Information disclosure | Provider or app keys appear in errors, logs or command output | Secrets never rendered; errors name only the source | `internal/config/redact_test.go:TestRejectedSecretNeverAppearsInErrors`, `internal/auth/http_test.go:TestCredentialNeverAppearsInErrorOrLog`, `internal/keys/generate_test.go:TestSecretsNeverReachGenericOutput` |
+| T17 | Information disclosure | Personal data or secrets in prompts reach the provider | Detection with redaction or blocking before the provider call | `internal/proxy/sensitive_test.go:TestAnthropicTextSurfaces`, `internal/proxy/sensitive_coverage_test.go:TestResponsesInputSurfaces`, `tests/privacy/canary_sensitive_test.go:TestSensitiveCanaryChannels` |
+| T18 | Information disclosure | Metrics expose user hashes or are reachable from the proxy | Bounded label sets without identity, `/metrics` only on the admin listener with a bearer | `internal/telemetry/metrics_test.go:TestMetricLabelsBounded`, `internal/server/routes_test.go:TestMetricsOnlyOnAdminListener`, `internal/admin/metrics_test.go:TestMetricsRequiresAdminBearer` |
+| T19 | Information disclosure | The panel renders hostile input as HTML or loads foreign code | Escaped templates, CSP without unsafe directives, vendored assets checked against a manifest | `internal/panel/screens_test.go:TestHostileInputRenderedEscaped`, `internal/panel/security_test.go:TestCSPHasNoUnsafeDirectives`, `internal/panel/security_test.go:TestVendoredAssetsMatchManifest` |
+| T20 | Information disclosure | Outbound alerts are redirected or carry content | Signed webhooks, redirects and proxies disabled, payload allowlist | `internal/alerts/delivery_test.go:TestRedirectAndProxyDisabled`, `internal/alerts/delivery_test.go:TestWebhookSignatureAndTimestamp`, `internal/alerts/render_test.go:TestGenericPayloadAllowlist` |
+| T21 | Denial of service | Concurrent requests overspend a budget | Reservations before sending; overshoot bounded by the largest reservation in flight, also across replicas | `tests/integration/limits_concurrency_test.go:TestFiveHundredConcurrentBudgetOneHundredRuns`, `internal/limits/property_test.go:TestConcurrentOvershootProperty`, `internal/limits/property_test.go:TestBudgetReservationProperties` |
+| T22 | Denial of service | A runaway agent loops and burns budget | Similarity and rate cuts per user with a fixed cooldown | `internal/loopguard/manager_test.go:TestSimilarCut11`, `internal/loopguard/manager_test.go:TestRateCut61` |
+| T23 | Denial of service | Oversized or slow requests and responses exhaust memory or connections | Body limits, header and idle timeouts, bounded SSE events and response sizes | `internal/proxy/handler_test.go:TestBodyLimitWithAndWithoutContentLength`, `internal/server/listener_test.go:TestSlowHeadersTimeout`, `internal/proxy/sse_test.go:TestEventSizeLimit`, `internal/proxy/response_test.go:TestResponseLimitBeforeCommit` |
+| T24 | Denial of service | Hostile input crashes a parser | Fuzzed SSE framing, YAML loader, identity validator and detectors | `internal/proxy/fuzz_test.go:FuzzSSEFraming`, `internal/config/fuzz_test.go:FuzzLoadYAML`, `internal/useridentity/fuzz_test.go:FuzzOpaqueIdentityValidation`, `internal/sensitivedata/fuzz_test.go:FuzzScanner` |
+| T25 | Denial of service | Components leak goroutines across reloads and restarts | Every worker stops with its context; no global allowlist in leak checks | `tests/integration/goleak_test.go:TestGatewayLifecycleHasNoLeaks`, `tests/integration/goleak_test.go:TestReloadDoesNotLeak`, `tests/integration/goleak_test.go:TestWorkersStopAfterFailure` |
+| T26 | Denial of service | The response cache grows without bound | Global byte budget charged before allocation, pinned bytes counted | `internal/responsecache/property_test.go:TestCapacityProperty`, `internal/responsecache/builder_test.go:TestCaptureBudgetBeforeAllocation` |
+| T27 | Elevation of privilege | An app key reaches admin functions | Admin routes only on the admin listener; app keys refused there | `internal/server/routes_test.go:TestAdminRoutesNeverReachProxy`, `internal/admin/metrics_test.go:TestMetricsRejectsCookieAndAppKey`, `internal/panel/http_test.go:TestPanelRoutesOnlyOnAdmin` |
+| T28 | Elevation of privilege | An app uses models or output sizes it was not granted | Allowed models and output caps enforced before sending | `internal/proxy/policy_test.go:TestRequestedTargetOmitsFromHeader`, `internal/proxy/models_test.go:TestModelsNeverCallsUpstream` |
+| T29 | Elevation of privilege | A pull request gains write access, secrets or OIDC tokens in CI | Read-only permissions on pull request workflows, no checkout of pull request code under `pull_request_target`, OIDC only in jobs that do not check out and run code | `internal/qualitygate/workflows_test.go:TestPRJobsHaveReadOnlyPermissions`, `internal/qualitygate/workflows_test.go:TestReleasePrivilegesAreIsolated`, `internal/qualitygate/workflows_test.go:TestRepositoryWorkflows` |
+| T30 | Tampering | A third-party action or base image changes under a moving tag | Actions pinned by full commit SHA, images by digest, checked in CI | `internal/qualitygate/workflows_test.go:TestActionsUseFullSHA` |
+
+## Residual risks
+
+- A provider that returns a well-formed but false usage report can make spend differ from the bill; Comporta records what the provider reports.
+- Hosted CI runners measure performance on shared hardware. Benchmark gates compare base and head on the same runner, but the published numbers are not a promise for production hardware.
+- Mutation testing and fuzzing find weak tests and crashes; they do not prove the absence of either.
+- Branch protection, tag rulesets and private vulnerability reporting are settings of the GitHub repository, not files. `quality/repository-settings.md` lists them as a manual checklist.

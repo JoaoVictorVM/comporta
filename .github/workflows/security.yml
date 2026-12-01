@@ -1,0 +1,95 @@
+name: Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "41 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  gosec:
+    name: gosec
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      # G104 (unchecked errors) is the same check as errcheck, which the Lint
+      # job already gates with the reviewed idiomatic exclusions. Every other
+      # rule fails the job; a false positive needs a local "#nosec <rule> --
+      # reason" next to the code.
+      - name: Scan with gosec
+        run: >-
+          go run github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+          -exclude=G104 -fmt sarif -out "$RUNNER_TEMP/gosec.sarif" -stdout -verbose=text ./...
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: gosec
+          path: ${{ runner.temp }}/gosec.sarif
+          if-no-files-found: ignore
+
+  codeql:
+    name: CodeQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: go
+          build-mode: manual
+          queries: security-and-quality
+      - name: Build
+        env:
+          CGO_ENABLED: "0"
+        run: go build ./... && go vet ./... && go test -run '^$' ./... > /dev/null
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: go
+          output: ${{ runner.temp }}/codeql
+          upload: always
+      # The results are published to code scanning and also gated here, so a
+      # warning or error without a reviewed suppression fails the pull request.
+      - name: Fail on warnings and errors
+        run: go run ./cmd/qualitygate sarif -report "$RUNNER_TEMP/codeql/go.sarif" -workspace .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: codeql
+          path: ${{ runner.temp }}/codeql/
+          if-no-files-found: ignore
+
+  checks:
+    name: Workflow and threat model checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Actions pinned by full SHA, least privilege and isolated OIDC
+        run: go run ./cmd/qualitygate workflows
+      - name: Every threat links to a test that exists
+        run: go run ./cmd/qualitygate threats
+      - name: Required fuzz targets exist
+        run: go run ./cmd/qualitygate fuzz
