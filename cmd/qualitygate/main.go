@@ -1,0 +1,268 @@
+// Command qualitygate decides the CI gates from structured reports. It is an
+// internal tool and is never part of a release archive.
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/JoaoVictorVM/comporta/internal/qualitygate"
+)
+
+const usage = `usage: qualitygate <check> [flags]
+
+checks:
+  coverage   -profile cover.out [-floor 90] [-packages a,b]
+  mutation   -report pkg=gremlins.json ... [-floor 70]
+  benchmark  -benchstat result.csv -config quality/benchmarks.yaml [-threshold 10]
+  k6         -report load.json
+  sarif      -report results.sarif [-workspace .] [-rules quality/zap-rules.conf]
+  threats    [-model docs/security/threat-model.md] [-root .]
+  workflows  [-dir .github/workflows]
+  fuzz       [-root .] [-list]
+`
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+type multiFlag []string
+
+func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
+func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
+
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	check, rest := args[0], args[1:]
+	fs := flag.NewFlagSet(check, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	commit := fs.String("commit", os.Getenv("GITHUB_SHA"), "commit the reports belong to")
+	var res *qualitygate.Result
+	var err error
+	switch check {
+	case "coverage":
+		profile := fs.String("profile", "", "Go cover profile")
+		floor := fs.Float64("floor", qualitygate.CoverageFloor, "minimum percent per package")
+		pkgs := fs.String("packages", strings.Join(qualitygate.CriticalPackages, ","), "comma-separated packages")
+		if fs.Parse(rest) != nil {
+			return 2
+		}
+		res, err = coverage(*profile, *floor, splitList(*pkgs))
+	case "mutation":
+		var reports multiFlag
+		fs.Var(&reports, "report", "package=gremlins.json, repeated")
+		floor := fs.Float64("floor", qualitygate.MutationFloor, "minimum score per package")
+		pkgs := fs.String("packages", strings.Join(qualitygate.CriticalPackages, ","), "comma-separated packages")
+		if fs.Parse(rest) != nil {
+			return 2
+		}
+		res, err = mutation(reports, *floor, splitList(*pkgs))
+	case "benchmark":
+		csvPath := fs.String("benchstat", "", "benchstat -format csv output")
+		cfg := fs.String("config", "quality/benchmarks.yaml", "declared benchmarks")
+		threshold := fs.Float64("threshold", qualitygate.BenchmarkThreshold, "largest accepted regression in percent")
+		if fs.Parse(rest) != nil {
+			return 2
+		}
+		res, err = benchmark(*csvPath, *cfg, *threshold)
+	case "k6":
+		report := fs.String("report", "", "load harness report")
+		if fs.Parse(rest) != nil {
+			return 2
+		}
+		res, err = load(*report)
+	case "sarif":
+		var reports multiFlag
+		fs.Var(&reports, "report", "SARIF file, repeated")
+		workspace := fs.String("workspace", ".", "workspace root of the analysed code")
+		rules := fs.String("rules", "", "reviewed rule overrides, such as quality/zap-rules.conf")
+		if fs.Parse(rest) != nil {
+			return 2
+		}
+		res, err = sarif(reports, *workspace, *rules)
+	case "threats":
+		model := fs.String("model", "docs/security/threat-model.md", "threat model")
+		root := fs.String("root", ".", "repository root")
+		if fs.Parse(rest) != nil {
+			return 2
+		}
+		res, err = threats(*model, *root)
+	case "workflows":
+		dir := fs.String("dir", ".github/workflows", "workflow directory")
+		if fs.Parse(rest) != nil {
+			return 2
+		}
+		res, err = qualitygate.CheckWorkflowDir(*dir)
+	case "fuzz":
+		root := fs.String("root", ".", "repository root")
+		list := fs.Bool("list", false, "print one 'package target' line per required target")
+		if fs.Parse(rest) != nil {
+			return 2
+		}
+		res = qualitygate.CheckFuzzTargets(*root, qualitygate.RequiredFuzzTargets)
+		if *list && res.Passed {
+			for _, t := range qualitygate.RequiredFuzzTargets {
+				fmt.Fprintf(stdout, "%s %s\n", t.Package, t.Func)
+			}
+			return 0
+		}
+	default:
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "qualitygate %s: %v\n", check, err)
+		return 1
+	}
+	if res.Commit == "" {
+		res.Commit = *commit
+	}
+	if werr := res.Write(stdout); werr != nil {
+		fmt.Fprintf(stderr, "qualitygate %s: %v\n", check, werr)
+		return 1
+	}
+	if !res.Passed {
+		return 1
+	}
+	return 0
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func open(path string) (*os.File, error) {
+	if path == "" {
+		return nil, errors.New("missing report path")
+	}
+	return os.Open(path)
+}
+
+func coverage(path string, floor float64, pkgs []string) (*qualitygate.Result, error) {
+	f, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	profile, err := qualitygate.ParseCoverProfile(f)
+	if err != nil {
+		return nil, err
+	}
+	return qualitygate.CheckCoverage(profile, pkgs, floor)
+}
+
+func mutation(reports []string, floor float64, pkgs []string) (*qualitygate.Result, error) {
+	counts := map[string]qualitygate.MutationCounts{}
+	for _, r := range reports {
+		pkg, path, ok := strings.Cut(r, "=")
+		if !ok {
+			return nil, fmt.Errorf("report %q must be package=path", r)
+		}
+		f, err := open(path)
+		if err != nil {
+			return nil, err
+		}
+		c, err := qualitygate.ParseGremlins(f)
+		f.Close()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", pkg, err)
+		}
+		counts[pkg] = c
+	}
+	return qualitygate.CheckMutation(counts, pkgs, floor)
+}
+
+func benchmark(csvPath, cfg string, threshold float64) (*qualitygate.Result, error) {
+	set, err := qualitygate.LoadBenchmarkSet(cfg)
+	if err != nil {
+		return nil, err
+	}
+	f, err := open(csvPath)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	rows, err := qualitygate.ParseBenchstatCSV(f)
+	if err != nil {
+		return nil, err
+	}
+	return qualitygate.CheckBenchmarks(rows, set.Required(), threshold)
+}
+
+func load(path string) (*qualitygate.Result, error) {
+	f, err := open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	rep, err := qualitygate.ParseLoadReport(f)
+	if err != nil {
+		return nil, err
+	}
+	return qualitygate.CheckLoad(rep), nil
+}
+
+func sarif(paths []string, workspace, rules string) (*qualitygate.Result, error) {
+	if len(paths) == 0 {
+		return nil, errors.New("missing report path")
+	}
+	var overrides map[string]qualitygate.RuleOverride
+	if rules != "" {
+		f, err := os.Open(rules)
+		if err != nil {
+			return nil, err
+		}
+		overrides, err = qualitygate.ParseRuleOverrides(f, ".")
+		f.Close()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", rules, err)
+		}
+	}
+	merged := &qualitygate.Result{SchemaVersion: qualitygate.SchemaVersion, Check: "sarif", Passed: true}
+	var tools []string
+	for _, p := range paths {
+		f, err := open(p)
+		if err != nil {
+			return nil, err
+		}
+		log, err := qualitygate.ParseSARIF(f)
+		f.Close()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", p, err)
+		}
+		qualitygate.ApplyOverrides(log, overrides)
+		r := qualitygate.CheckSARIF(log, workspace)
+		tools = append(tools, r.Tool)
+		merged.Passed = merged.Passed && r.Passed
+		merged.Failures = append(merged.Failures, r.Failures...)
+		merged.Details = append(merged.Details, r.Details...)
+	}
+	merged.Tool = strings.Join(tools, ",")
+	return merged, nil
+}
+
+func threats(model, root string) (*qualitygate.Result, error) {
+	f, err := open(model)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	list, err := qualitygate.ParseThreatModel(f)
+	if err != nil {
+		return nil, err
+	}
+	return qualitygate.CheckThreats(list, root), nil
+}

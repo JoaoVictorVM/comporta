@@ -3,6 +3,8 @@ version: "3"
 vars:
   GOVULNCHECK_VERSION: v1.9.0
   GITLEAKS_VERSION: v8.30.1
+  GREMLINS_VERSION: v0.7.0
+  CRITICAL_PACKAGES: ./internal/limits,./internal/auth,./internal/responsecache,./internal/proxy
 
 tasks:
   build:
@@ -103,6 +105,38 @@ tasks:
     desc: Install the chart on a throwaway kind cluster with two replicas. Needs Docker, kind, kubectl and helm
     cmds:
       - go test -tags kubernetes -count=1 -timeout 40m ./tests/kubernetes
+
+  quality:
+    desc: Check the quality gate tools, the workflow pinning and the required fuzz targets
+    cmds:
+      - go test ./internal/qualitygate ./cmd/qualitygate
+      - go run ./cmd/qualitygate workflows
+      - go run ./cmd/qualitygate fuzz
+
+  coverage:
+    desc: Measure the whole suite against each critical package and require 90% per package
+    cmds:
+      - mkdir -p bin/quality
+      - go test -covermode=atomic -timeout 30m -coverpkg={{.CRITICAL_PACKAGES}} -coverprofile=bin/quality/cover.out ./...
+      - go run ./cmd/qualitygate coverage -profile bin/quality/cover.out
+
+  mutation:
+    desc: "Mutation testing of one critical package with the pinned gremlins and a 70% floor (slow; usage: task mutation PKG=internal/limits)"
+    requires:
+      vars: [PKG]
+    cmds:
+      - mkdir -p bin/quality
+      - go run github.com/go-gremlins/gremlins/cmd/gremlins@{{.GREMLINS_VERSION}} unleash --output bin/quality/mutation.json ./{{.PKG}}
+      - go run ./cmd/qualitygate mutation -packages {{.PKG}} -report {{.PKG}}=bin/quality/mutation.json
+
+  fuzz:
+    desc: "Fuzz every required target (default 30s each; usage: task fuzz FUZZTIME=5m)"
+    vars:
+      FUZZTIME: '{{.FUZZTIME | default "30s"}}'
+    cmds:
+      - mkdir -p bin/quality
+      - go run ./cmd/qualitygate fuzz -list > bin/quality/fuzz-targets.txt
+      - bash scripts/fuzz.sh bin/quality/fuzz-targets.txt {{.FUZZTIME}}
 
   vuln:
     desc: Scan dependencies for known vulnerabilities
