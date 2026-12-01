@@ -31,7 +31,7 @@ func (p *PauseStore) SavePause(ctx context.Context, change storage.PauseChange) 
 	if err != nil {
 		return storage.PauseState{}, false, storage.ErrUnavailable
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	scope := &postgres.Scope{Tx: tx}
 	state, changed, err := p.c.o.SQL.SavePause(postgres.WithScope(call, scope), change)
 	if err != nil {

@@ -52,14 +52,14 @@ func NewEpoch() string {
 func GateKey(cluster string) int64 {
 	h := fnv.New64a()
 	h.Write([]byte("gate:" + cluster))
-	return int64(h.Sum64())
+	return int64(h.Sum64()) // #nosec G115 -- a hash folded into a signed key, any bit pattern is valid
 }
 
 // AppKey is the advisory key that orders the financial transactions of one app.
 func AppKey(cluster, app string) int64 {
 	h := fnv.New64a()
 	h.Write([]byte("app:" + cluster + "\x00" + app))
-	return int64(h.Sum64())
+	return int64(h.Sum64()) // #nosec G115 -- a hash folded into a signed key, any bit pattern is valid
 }
 
 // OperationKey is the advisory key of one request, held by its admission until
@@ -67,7 +67,7 @@ func AppKey(cluster, app string) int64 {
 func OperationKey(cluster, requestID string) int64 {
 	h := fnv.New64a()
 	h.Write([]byte("op:" + cluster + "\x00" + requestID))
-	return int64(h.Sum64())
+	return int64(h.Sum64()) // #nosec G115 -- a hash folded into a signed key, any bit pattern is valid
 }
 
 type rowQuerier interface {

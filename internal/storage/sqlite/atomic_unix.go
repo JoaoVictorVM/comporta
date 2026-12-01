@@ -66,23 +66,3 @@ func checkPrivateHandle(file *os.File) error {
 	}
 	return nil
 }
-
-func replaceFile(from, to string) error {
-	return os.Rename(from, to)
-}
-
-// syncDir makes the rename durable. Some filesystems refuse to sync directories;
-// they offer no stronger guarantee, so that refusal is not a failure.
-func syncDir(dir string) error {
-	handle, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = handle.Close() }()
-	if err := handle.Sync(); err != nil && !errors.Is(err, unix.EINVAL) && !errors.Is(err, unix.ENOTSUP) {
-		return err
-	}
-	return nil
-}
-
-func isTransientOpenError(error) bool { return false }

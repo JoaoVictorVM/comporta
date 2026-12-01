@@ -4,9 +4,7 @@ package admin
 
 import (
 	"errors"
-	"io/fs"
 	"os"
-	"path/filepath"
 
 	"golang.org/x/sys/unix"
 )
@@ -16,24 +14,6 @@ const (
 	privateFileMode = 0o600
 	broaderThanUser = 0o077
 )
-
-// ensurePrivateDir never touches the mode of a directory that already exists:
-// that remains a decision of the operator.
-func ensurePrivateDir(dir string) error {
-	if info, err := os.Stat(dir); err == nil {
-		if !info.IsDir() {
-			return errInsecure
-		}
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(dir), privateDirMode); err != nil {
-		return err
-	}
-	if err := os.Mkdir(dir, privateDirMode); err != nil && !errors.Is(err, fs.ErrExist) {
-		return err
-	}
-	return nil
-}
 
 func createPrivateFile(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, privateFileMode)

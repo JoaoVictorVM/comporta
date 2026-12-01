@@ -42,7 +42,7 @@ func (s *Store) AdmitReserved(ctx context.Context, r storage.Record, res storage
 	if err != nil {
 		return 0, databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	added, err := s.admitJournal(ctx, tx, r)
 	if err != nil {
 		return 0, err
@@ -222,7 +222,7 @@ func (s *Store) CompleteSettled(ctx context.Context, r storage.Record, st storag
 	if err != nil {
 		return 0, databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = completeOne(ctx, tx, r); err != nil {
 		return 0, err
 	}
@@ -245,7 +245,7 @@ func (s *Store) SettleReservation(ctx context.Context, st storage.Settlement) (i
 	if err != nil {
 		return 0, databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	seq, err := settleTx(ctx, tx, st)
 	if err != nil {
 		return 0, err
@@ -332,7 +332,7 @@ func (s *Store) LoadLimits(ctx context.Context, rateSince time.Time) (storage.Li
 	if err != nil {
 		return state, databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var cp storage.LimitCheckpoint
 	var created, watermark int64
 	var metadata string
@@ -596,7 +596,7 @@ func (s *Store) SaveCheckpoint(ctx context.Context, cp storage.LimitCheckpoint) 
 	if err != nil {
 		return databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	now := cp.CreatedAt.UnixMicro()
 	for _, b := range cp.Removed {
 		if _, err = tx.ExecContext(ctx, `DELETE FROM budget_state WHERE app_name=? AND scope=? AND subject=? AND anonymous=? AND dimension=? AND window_start=? AND window_end=?`, b.AppName, b.Scope, b.Subject, b.Anonymous, b.Dimension, b.WindowStart, b.WindowEnd); err != nil {

@@ -157,7 +157,8 @@ func TestRepresentationsHideKeyAndHash(t *testing.T) {
 	service := newService(key)
 	identity, _ := service.Resolve("bot", "user_123", true, false)
 	hexValue := identity.Hash().Hex()
-	marshaled, err := json.Marshal(identity)
+	// Marshaling a type without exported fields is the point: it must not leak.
+	marshaled, err := json.Marshal(identity) //nolint:staticcheck // SA9005 is the behavior under test
 	if err != nil {
 		t.Fatal(err)
 	}

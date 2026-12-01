@@ -132,7 +132,7 @@ const MinBenchmarkCount = 10
 
 // LoadBenchmarkSet reads and validates quality/benchmarks.yaml.
 func LoadBenchmarkSet(path string) (*BenchmarkSet, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- the path is chosen by the operator or the CI step, reading it is the purpose
 	if err != nil {
 		return nil, err
 	}

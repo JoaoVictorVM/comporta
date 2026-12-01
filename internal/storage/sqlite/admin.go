@@ -159,7 +159,7 @@ func (s *Store) SavePause(ctx context.Context, change storage.PauseChange) (stor
 	if err != nil {
 		return storage.PauseState{}, false, databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	before, err := loadPause(ctx, tx)
 	if err != nil {
 		return storage.PauseState{}, false, err
@@ -345,7 +345,7 @@ func (s *Store) forgetOnce(ctx context.Context, subjects []storage.SubjectRef) (
 	if err != nil {
 		return counts, wrap(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	exec := func(query string, n *int64, args ...any) error {
 		result, err := tx.ExecContext(ctx, query, args...)
 		if err != nil {

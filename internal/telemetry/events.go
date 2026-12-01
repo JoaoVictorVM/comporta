@@ -33,7 +33,7 @@ func (s *Service) runEvents(ctx context.Context, bus Subscriber, tick <-chan tim
 	account := func() {
 		if current := sub.Lost.Load(); current > lost {
 			if s.metricsEnabled.Load() {
-				s.f.eventsLost.add(int64(current - lost))
+				s.f.eventsLost.add(int64(current - lost)) // #nosec G115 -- current is never below lost, both are monotonic counters
 			}
 			lost = current
 		}

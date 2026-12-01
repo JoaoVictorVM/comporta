@@ -346,7 +346,7 @@ func insertRequest(ctx context.Context, tx *sql.Tx, r storage.Record, data, quot
 	args := []any{r.RequestID, r.AttemptIndex, micros(r.StartedAt), micros(r.FinishedAt), r.AppName, r.UserHash, r.Anonymous, r.Operation, r.Provider, r.ModelRequested, r.ModelUsed,
 		r.UpstreamStatus, r.DownstreamStatus, r.Outcome, r.ErrorClass, r.ErrorCode, r.Input, r.Output, r.CacheWrite, r.CacheRead, r.RawInputTotal, r.CountedInput, r.CacheWrite5m, r.CacheWrite1h,
 		int64(r.Cost), int64(r.ReservedCost), r.UsageMissing, r.Recovered, r.EstimateExceeded, r.RequestCount, r.LatencyUS, r.UpstreamTTFB, r.ClientTTFB, r.Day, r.Timezone, quote, data, int64(r.CacheSaved), int64(r.DowngradeSaved)}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO requests(`+requestColumns+`) VALUES(`+placeholders(len(args))+`)`, args...); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO requests(`+requestColumns+`) VALUES(`+placeholders(len(args))+`)`, args...); err != nil { // #nosec G202 -- only placeholders and constant column or table names are concatenated; values are bound
 		return databaseError(err)
 	}
 	return nil

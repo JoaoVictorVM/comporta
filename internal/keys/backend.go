@@ -74,7 +74,6 @@ type SharedSource struct {
 	logger  *slog.Logger
 	state   atomic.Pointer[Generation]
 	number  atomic.Int64
-	staleAt time.Time
 
 	mu   sync.Mutex
 	used map[string]time.Time

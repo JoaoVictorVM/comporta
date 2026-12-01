@@ -153,7 +153,7 @@ func (s *Store) Reset(ctx context.Context) error {
 	if err != nil {
 		return storage.ErrUnavailable
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	state := resetState{Version: 1, OperationID: events.New(events.Paused, time.Now()).ID, State: "intent"}
 	var prior string
 	err = tx.QueryRowContext(ctx, `SELECT value_json FROM runtime_state WHERE namespace='identity' AND key='reset'`).Scan(&prior)

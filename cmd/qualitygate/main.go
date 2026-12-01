@@ -148,7 +148,7 @@ func open(path string) (*os.File, error) {
 	if path == "" {
 		return nil, errors.New("missing report path")
 	}
-	return os.Open(path)
+	return os.Open(path) // #nosec G304,G703 -- the path is chosen by the operator or the CI step, reading it is the purpose
 }
 
 func coverage(path string, floor float64, pkgs []string) (*qualitygate.Result, error) {
@@ -221,7 +221,7 @@ func sarif(paths []string, workspace, rules string) (*qualitygate.Result, error)
 	}
 	var overrides map[string]qualitygate.RuleOverride
 	if rules != "" {
-		f, err := os.Open(rules)
+		f, err := os.Open(rules) // #nosec G304,G703 -- the path is chosen by the operator or the CI step, reading it is the purpose
 		if err != nil {
 			return nil, err
 		}

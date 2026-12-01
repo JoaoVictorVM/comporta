@@ -50,7 +50,7 @@ func CheckWorkflowDir(dir string) (*Result, error) {
 		if e.IsDir() || !(strings.HasSuffix(e.Name(), ".yml") || strings.HasSuffix(e.Name(), ".yaml")) {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		data, err := os.ReadFile(filepath.Join(dir, e.Name())) // #nosec G304 -- the path is chosen by the operator or the CI step, reading it is the purpose
 		if err != nil {
 			return nil, err
 		}

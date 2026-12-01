@@ -159,7 +159,7 @@ func daclIsPrivate(descriptor *windows.SECURITY_DESCRIPTOR) (bool, error) {
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
 			return false, nil
 		}
-		if !containsSID(trusted, (*windows.SID)(unsafe.Pointer(&ace.SidStart))) {
+		if !containsSID(trusted, (*windows.SID)(unsafe.Pointer(&ace.SidStart))) { // #nosec G103 -- reads the SID inside an ACE returned by the Windows API, as its documentation requires
 			return false, nil
 		}
 	}

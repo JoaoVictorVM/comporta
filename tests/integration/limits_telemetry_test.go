@@ -65,7 +65,7 @@ func TestLimitStateFeedsTelemetry(t *testing.T) {
 		t.Fatalf("over budget: %d %s", response.StatusCode, body)
 	}
 	decision := decodeLimitError(t, body).Error
-	out = gw.waitMetric(t, `comporta_blocks_total{app="bot",scope="user",type="budget"}`, 1)
+	gw.waitMetric(t, `comporta_blocks_total{app="bot",scope="user",type="budget"}`, 1)
 	if decision.Scope != "user" || decision.Code != "budget_exceeded" {
 		t.Fatalf("decision %+v", decision)
 	}

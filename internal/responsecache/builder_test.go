@@ -14,7 +14,9 @@ func TestCaptureBudgetBeforeAllocation(t *testing.T) {
 	if b == nil {
 		t.Fatal("capture must start")
 	}
-	if !b.Append(make([]byte, 10)) || !b.Append(make([]byte, 10)) {
+	first := b.Append(make([]byte, 10))
+	second := b.Append(make([]byte, 10))
+	if !first || !second {
 		t.Fatal("events within the budget must be kept")
 	}
 	if b.Append(make([]byte, 1)) {

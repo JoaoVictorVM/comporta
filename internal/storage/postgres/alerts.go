@@ -363,7 +363,7 @@ func (s *Store) AlertBudgets(ctx context.Context, app, scope, subject string, an
 	if err != nil {
 		return nil, storage.ErrUnavailable
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var covered int64
 	if err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT covered_seq FROM limit_checkpoints WHERE id=1),0)`).Scan(&covered); err != nil {
 		return nil, storage.ErrUnavailable

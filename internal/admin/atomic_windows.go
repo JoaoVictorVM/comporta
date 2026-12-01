@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"time"
 	"unsafe"
 
@@ -36,32 +35,6 @@ func privateSecurityAttributes(inherit bool) (*windows.SecurityAttributes, error
 	attributes := &windows.SecurityAttributes{SecurityDescriptor: descriptor}
 	attributes.Length = uint32(unsafe.Sizeof(*attributes))
 	return attributes, nil
-}
-
-// ensurePrivateDir never touches the ACL of a directory that already exists: that
-// remains a decision of the operator.
-func ensurePrivateDir(dir string) error {
-	if info, err := os.Stat(dir); err == nil {
-		if !info.IsDir() {
-			return errInsecure
-		}
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
-		return err
-	}
-	attributes, err := privateSecurityAttributes(true)
-	if err != nil {
-		return err
-	}
-	name, err := windows.UTF16PtrFromString(dir)
-	if err != nil {
-		return err
-	}
-	if err := windows.CreateDirectory(name, attributes); err != nil && !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
-		return err
-	}
-	return nil
 }
 
 func createPrivateFile(path string) (*os.File, error) {
@@ -157,7 +130,7 @@ func daclIsPrivate(descriptor *windows.SECURITY_DESCRIPTOR) (bool, error) {
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
 			return false, nil
 		}
-		if !containsSID(trusted, (*windows.SID)(unsafe.Pointer(&ace.SidStart))) {
+		if !containsSID(trusted, (*windows.SID)(unsafe.Pointer(&ace.SidStart))) { // #nosec G103 -- reads the SID inside an ACE returned by the Windows API, as its documentation requires
 			return false, nil
 		}
 	}

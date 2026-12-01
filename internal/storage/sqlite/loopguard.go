@@ -35,7 +35,7 @@ func (s *Store) CommitLocalCut(ctx context.Context, cut storage.LocalCut) error 
 	if err != nil {
 		return databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var old string
 	err = tx.QueryRowContext(ctx, `SELECT record_json FROM requests WHERE request_id=? AND attempt_index=0`, r.RequestID).Scan(&old)
 	switch {

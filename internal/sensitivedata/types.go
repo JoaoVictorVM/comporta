@@ -158,8 +158,8 @@ func (p Policy) Protective() bool {
 // Secret subtypes. They are the only free-looking words a summary may carry, and
 // they come from this allowlist alone.
 const (
-	KindAnthropicAPIKey = "anthropic_api_key"
-	KindOpenAIAPIKey    = "openai_api_key"
+	KindAnthropicAPIKey = "anthropic_api_key" // #nosec G101 -- a name or label, not a credential
+	KindOpenAIAPIKey    = "openai_api_key"    // #nosec G101 -- a name or label, not a credential
 	KindAWSAccessKeyID  = "aws_access_key_id"
 	KindGitHubToken     = "github_token"
 	KindJWT             = "jwt"

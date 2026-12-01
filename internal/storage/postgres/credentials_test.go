@@ -73,7 +73,7 @@ func TestSharedAppKeyRotation(t *testing.T) {
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go source.Run(runCtx)
+	go func() { _ = source.Run(runCtx) }()
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		if _, revoked := found(); revoked {

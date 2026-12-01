@@ -25,7 +25,7 @@ func (s *Store) ClaimAlertInputs(ctx context.Context, now time.Time, lease time.
 	if err != nil {
 		return nil, databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, `SELECT event_id,event_type,enqueued_at FROM alert_inputs WHERE state='pending' OR (state='claimed' AND claimed_until<=?) ORDER BY enqueued_at,event_id LIMIT ?`, now.UnixMicro(), limit)
 	if err != nil {
 		return nil, databaseError(err)
@@ -97,7 +97,7 @@ func (s *Store) CompleteAlertInput(ctx context.Context, eventID, token string, o
 	if err != nil {
 		return databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var state string
 	var current sql.NullString
 	err = tx.QueryRowContext(ctx, `SELECT state,claim_token FROM alert_inputs WHERE event_id=?`, eventID).Scan(&state, &current)
@@ -141,7 +141,7 @@ func (s *Store) RecordAlertOccurrences(ctx context.Context, occurrences []storag
 	if err != nil {
 		return databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = insertOccurrences(ctx, tx, occurrences, channels, now); err != nil {
 		return err
 	}
@@ -255,7 +255,7 @@ func (s *Store) ClaimAlertDeliveries(ctx context.Context, now time.Time, lease t
 	if err != nil {
 		return nil, databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	at := now.UnixMicro()
 	busy := map[string]bool{}
 	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT channel_name FROM alert_deliveries WHERE state='claimed' AND claimed_until>?`, at)
@@ -319,7 +319,7 @@ func (s *Store) FinishAlertDelivery(ctx context.Context, deliveryID, token strin
 	if err != nil {
 		return databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var state string
 	var current sql.NullString
 	var attempts int
@@ -396,7 +396,7 @@ func (s *Store) AlertBudgets(ctx context.Context, app, scope, subject string, an
 	if err != nil {
 		return nil, storage.ErrUnavailable
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var covered int64
 	if err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT covered_seq FROM limit_checkpoints WHERE id=1),0)`).Scan(&covered); err != nil {
 		return nil, storage.ErrUnavailable

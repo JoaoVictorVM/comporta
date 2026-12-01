@@ -40,7 +40,6 @@ type demoRun struct {
 	stdout, stderr string
 	dir            string
 	proxy, admin   int
-	tokenAtReady   bool
 }
 
 // runQuickDemo runs the real command on free ports with the short schedule,

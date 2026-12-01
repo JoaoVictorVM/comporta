@@ -185,7 +185,7 @@ func TestBlockedRequestWithoutUpstream(t *testing.T) {
 	}
 	// An unknown key is refused before any app is known.
 	gw.call("/v1/messages", "ck_live_unknown", testkit.AnthropicBody())
-	out = gw.waitMetric(t, `comporta_blocks_total{app="unauthenticated",scope="request",type="authentication"}`, 1)
+	gw.waitMetric(t, `comporta_blocks_total{app="unauthenticated",scope="request",type="authentication"}`, 1)
 	blocked := names(traceWhere(t, gw.spans(t, spans), "comporta.limit.type", "rate"))
 	for _, absent := range []string{"cache_lookup", "deliver", "settle", "upstream_attempt"} {
 		if blocked[absent] != 0 {
@@ -223,7 +223,7 @@ func TestSettlementRetryDoesNotDuplicateMetrics(t *testing.T) {
 	gw := startLimitedGateway(t, "    budget: {usd_per_day: 10}\n", options)
 	key := gw.createKey("bot").Key.Reveal()
 	gw.call("/v1/messages", key, testkit.AnthropicBody())
-	out := gw.waitMetric(t, `comporta_telemetry_failures_total{component="accounting_observer",reason="settlement_unconfirmed"}`, 1)
+	gw.waitMetric(t, `comporta_telemetry_failures_total{component="accounting_observer",reason="settlement_unconfirmed"}`, 1)
 	// The coordinator retries the settlement on its own; the retry never reaches
 	// telemetry again.
 	deadline := time.Now().Add(10 * time.Second)
@@ -234,7 +234,7 @@ func TestSettlementRetryDoesNotDuplicateMetrics(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	gw.call("/v1/messages", key, testkit.AnthropicBody())
-	out = gw.waitMetric(t, okClaude, 2)
+	out := gw.waitMetric(t, okClaude, 2)
 	records := gw.waitRecords(t, 2)
 	if len(records) != 2 {
 		t.Fatalf("records %d", len(records))

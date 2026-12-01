@@ -16,7 +16,7 @@ type Code string
 const (
 	CodeLiteralSecret        Code = "literal_secret"
 	CodeMissingEnvironment   Code = "missing_environment"
-	CodeSecretFileUnreadable Code = "secret_file_unreadable"
+	CodeSecretFileUnreadable Code = "secret_file_unreadable" // #nosec G101 -- a name or label, not a credential
 	CodeInvalidPolicy        Code = "invalid_policy"
 	CodeRestartRequired      Code = "restart_required"
 	CodeConfigMissing        Code = "config_missing"

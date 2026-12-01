@@ -139,7 +139,7 @@ func traceWhere(t *testing.T, spans tracetest.SpanStubs, key, value string) trac
 		byTrace[id] = append(byTrace[id], s)
 		if s.Name == "comporta.request" {
 			for _, kv := range s.Attributes {
-				if string(kv.Key) == key && kv.Value.Emit() == value {
+				if string(kv.Key) == key && kv.Value.String() == value {
 					match = append(match, id)
 				}
 			}
@@ -175,7 +175,7 @@ func requireSafeSpans(t *testing.T, spans tracetest.SpanStubs, forbidden ...stri
 				t.Fatalf("span %s has attribute %s outside the allowlist", s.Name, kv.Key)
 			}
 			for _, bad := range forbidden {
-				if bad != "" && strings.Contains(kv.Value.Emit(), bad) {
+				if bad != "" && strings.Contains(kv.Value.String(), bad) {
 					t.Fatalf("span %s attribute %s carries %q", s.Name, kv.Key, bad)
 				}
 			}

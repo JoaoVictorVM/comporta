@@ -126,14 +126,14 @@ func (s *Sessions) sweep(now time.Time) {
 // sessionCookie builds the cookie of a new session. Secure follows the
 // connection itself: forwarded headers are not trusted.
 func sessionCookie(id string, secure bool) *http.Cookie {
-	return &http.Cookie{
+	return &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite Strict are set; Secure follows the connection, see TestSessionCookieFlags
 		Name: SessionCookie, Value: id, Path: "/", MaxAge: int(SessionLifetime / time.Second),
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: secure,
 	}
 }
 
 func expiredCookie(secure bool) *http.Cookie {
-	return &http.Cookie{
+	return &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite Strict are set; Secure follows the connection, see TestSessionCookieFlags
 		Name: SessionCookie, Value: "", Path: "/", MaxAge: -1,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: secure,
 	}

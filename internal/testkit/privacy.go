@@ -178,7 +178,7 @@ func (s *Scanner) Scan(channel, name string, data []byte) {
 
 // ScanFile examines a file. A file that cannot be read is a failure, not a pass.
 func (s *Scanner) ScanFile(channel, path string) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- test helper reading files of its own temporary directory
 	if err != nil {
 		s.fail(channel, filepath.Base(path))
 		return
@@ -285,7 +285,7 @@ const (
 // ReadInventory parses the inventory, refusing what it does not recognize so that a
 // typo cannot silently drop a requirement.
 func ReadInventory(path string) (*Inventory, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- test helper reading files of its own temporary directory
 	if err != nil {
 		return nil, err
 	}

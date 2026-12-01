@@ -162,13 +162,13 @@ func TestAttributeAllowlist(t *testing.T) {
 			if !AllowedAttributes[kv.Key] {
 				t.Fatalf("span %s has %s", s.Name, kv.Key)
 			}
-			if strings.Contains(kv.Value.Emit(), "canary") || strings.Contains(kv.Value.Emit(), "req-1") {
-				t.Fatalf("span %s attribute %s = %s", s.Name, kv.Key, kv.Value.Emit())
+			if strings.Contains(kv.Value.String(), "canary") || strings.Contains(kv.Value.String(), "req-1") {
+				t.Fatalf("span %s attribute %s = %s", s.Name, kv.Key, kv.Value.String())
 			}
 		}
 		for _, kv := range s.Resource.Attributes() {
-			if strings.Contains(kv.Value.Emit(), "leak") || (kv.Key != "service.name" && kv.Key != "service.version") {
-				t.Fatalf("resource %s = %s", kv.Key, kv.Value.Emit())
+			if strings.Contains(kv.Value.String(), "leak") || (kv.Key != "service.name" && kv.Key != "service.version") {
+				t.Fatalf("resource %s = %s", kv.Key, kv.Value.String())
 			}
 		}
 		if len(s.Events) != 0 || len(s.Links) != 0 {

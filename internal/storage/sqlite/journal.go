@@ -25,7 +25,6 @@ var (
 	cachedEvent     = storage.CachedEvent
 	value           = storage.Value
 	recordName      = storage.RecordName
-	category        = storage.Category
 )
 
 func (s *Store) Admit(ctx context.Context, r storage.Record) error {
@@ -68,7 +67,7 @@ func (s *Store) Complete(ctx context.Context, r storage.Record) error {
 	if err != nil {
 		return databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = completeOne(ctx, tx, r); err != nil {
 		return err
 	}
@@ -155,7 +154,7 @@ func (s *Store) Commit(ctx context.Context, records []storage.Record) error {
 	if err != nil {
 		return databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	// Only a database of an earlier release, read in tests before its
 	// migration, lacks the sessions table.
 	sessions, err := hasTable(ctx, tx, "request_operations")
@@ -344,7 +343,7 @@ func insertRequest(ctx context.Context, tx *sql.Tx, r storage.Record, data, quot
 		columns += `,cache_saved_microusd,downgrade_saved_microusd`
 		args = append(args, r.CacheSaved, r.DowngradeSaved)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO requests(`+columns+`) VALUES(`+strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")+`)`, args...); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO requests(`+columns+`) VALUES(`+strings.TrimSuffix(strings.Repeat("?,", len(args)), ",")+`)`, args...); err != nil { // #nosec G202 -- only placeholders and constant column or table names are concatenated; values are bound
 		return databaseError(err)
 	}
 	return nil

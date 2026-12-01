@@ -79,7 +79,7 @@ func (s *Store) Migrate(ctx context.Context, wait time.Duration) error {
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
-	defer conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1)`, migrationLock)
+	defer func() { _, _ = conn.ExecContext(context.Background(), `SELECT pg_advisory_unlock($1)`, migrationLock) }()
 	return migrateLocked(ctx, conn, migrations())
 }
 
@@ -100,11 +100,11 @@ func migrateLocked(ctx context.Context, conn *sql.Conn, set []migration) error {
 			return ErrMigrationUnavailable
 		}
 		if _, err = tx.ExecContext(ctx, m.sql); err != nil {
-			tx.Rollback()
+			_ = tx.Rollback()
 			return fmt.Errorf("migration %04d failed: constraint validation failed; database left unchanged", m.version)
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO schema_migrations VALUES($1,$2,$3)`, m.version, checksum(m.sql), nowMicros()); err != nil {
-			tx.Rollback()
+			_ = tx.Rollback()
 			return ErrMigrationUnavailable
 		}
 		if err = tx.Commit(); err != nil {

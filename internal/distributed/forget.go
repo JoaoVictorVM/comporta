@@ -83,7 +83,7 @@ func (h *History) publish(ctx context.Context, job string, subjects []storage.Su
 	if err != nil {
 		return 0, storage.ErrUnavailable
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var list []jobSubject
 	var apps []string
 	for _, s := range subjects {
@@ -140,7 +140,7 @@ func (h *History) commit(ctx context.Context, job string, subjects []storage.Sub
 	if err != nil {
 		return storage.ForgetCounts{}, storage.ErrUnavailable
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	counts, err := h.c.o.SQL.ForgetSubjects(postgres.WithScope(ctx, &postgres.Scope{Tx: tx}), subjects)
 	if err != nil {
 		return counts, err

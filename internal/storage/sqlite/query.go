@@ -109,7 +109,7 @@ func (s *Store) QueryDaily(ctx context.Context, selector storage.UsageSelector) 
 			clauses = append(clauses, `(app_name=? AND subject=? AND anonymous=?)`)
 			args = append(args, subject.App, subject.Subject, subject.Anonymous)
 		}
-		query += ` AND (` + strings.Join(clauses, ` OR `) + `)`
+		query += ` AND (` + strings.Join(clauses, ` OR `) + `)` // #nosec G202 -- only placeholders and constant column or table names are concatenated; values are bound
 	}
 	query += ` ORDER BY day,timezone,app_name`
 	db := s.readDB
@@ -120,7 +120,7 @@ func (s *Store) QueryDaily(ctx context.Context, selector storage.UsageSelector) 
 	if err != nil {
 		return nil, storage.ErrUnavailable
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, storage.ErrUnavailable

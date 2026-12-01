@@ -34,7 +34,7 @@ func (s *Store) PanelTopUsers(ctx context.Context, app, from, through string) ([
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, `SELECT subject,anonymous,sum(cost_microusd),sum(requests) FROM usage_daily WHERE scope='user' AND app_name=? AND day>=? AND day<=? GROUP BY subject,anonymous ORDER BY sum(cost_microusd) DESC,subject,anonymous LIMIT ?`, app, from, through, storage.PanelTopUsers)
 	if err != nil {
 		return nil, storage.ErrUnavailable
@@ -63,7 +63,7 @@ func (s *Store) PanelModelMix(ctx context.Context, app string, from, until time.
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, `SELECT coalesce(model_used,''),count(*),sum(cost_microusd) FROM requests WHERE app_name=? AND attempt_index>=1 AND started_at>=? AND started_at<? GROUP BY coalesce(model_used,'') ORDER BY count(*) DESC,coalesce(model_used,'') LIMIT ?`, app, from.UnixMicro(), until.UnixMicro(), storage.PanelMaxModels)
 	if err != nil {
 		return nil, storage.ErrUnavailable
@@ -99,7 +99,7 @@ func (s *Store) PanelRequests(ctx context.Context, f storage.PanelRequestFilter)
 	if err != nil {
 		return page, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	query, args := panelRequestsQuery(f, before, limit)
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -160,7 +160,7 @@ func (s *Store) PanelRequest(ctx context.Context, requestID string, attempt int)
 	if err != nil {
 		return record, false, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var data string
 	err = tx.QueryRowContext(ctx, `SELECT record_json FROM requests WHERE request_id=? AND attempt_index=?`, requestID, attempt).Scan(&data)
 	if err == sql.ErrNoRows {
@@ -189,7 +189,7 @@ func (s *Store) PanelEvents(ctx context.Context, f storage.PanelEventFilter) (ev
 	query := `SELECT event_id,type,occurred_at,coalesce(request_id,''),coalesce(app_name,''),coalesce(user_hash,''),anonymous,payload_json FROM events WHERE (?='' OR app_name=?) AND (occurred_at,event_id)<(?,?)`
 	args := []any{f.App, f.App, beforeTime, beforeID}
 	if len(f.Types) > 0 {
-		query += ` AND type IN (` + strings.TrimSuffix(strings.Repeat("?,", len(f.Types)), ",") + `)`
+		query += ` AND type IN (` + strings.TrimSuffix(strings.Repeat("?,", len(f.Types)), ",") + `)` // #nosec G202 -- only placeholders and constant column or table names are concatenated; values are bound
 		for _, kind := range f.Types {
 			args = append(args, string(kind))
 		}
@@ -200,7 +200,7 @@ func (s *Store) PanelEvents(ctx context.Context, f storage.PanelEventFilter) (ev
 	if err != nil {
 		return page, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return page, storage.ErrUnavailable
@@ -246,7 +246,7 @@ func (s *Store) PanelProviders(ctx context.Context, from, until time.Time) ([]st
 	if err != nil {
 		return nil, nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	start, end := from.UnixMicro(), until.UnixMicro()
 	rows, err := tx.QueryContext(ctx, `WITH sent AS (SELECT provider,latency_us,error_class,input_tokens,cache_read_tokens `+panelSentAttempts+`),
 ranked AS (SELECT provider,latency_us,row_number() OVER (PARTITION BY provider ORDER BY latency_us) AS rn,count(*) OVER (PARTITION BY provider) AS n FROM sent),
@@ -298,7 +298,7 @@ func (s *Store) PanelWatermark(ctx context.Context) (storage.PanelWatermark, err
 	if err != nil {
 		return w, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	since := time.Now().Add(-storage.WatermarkSpan).UnixMicro()
 	err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT max(finished_at) FROM requests),0),(SELECT count(*) FROM requests WHERE finished_at>=?),coalesce((SELECT max(occurred_at) FROM events),0),(SELECT count(*) FROM events WHERE occurred_at>=?)`, since, since).
 		Scan(&w.RequestsLatest, &w.RequestsRecent, &w.EventsLatest, &w.EventsRecent)

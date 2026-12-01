@@ -947,8 +947,7 @@ func TestLimitFailuresAndRecoveryPreservePrivacy(t *testing.T) {
 	var coordinator *limits.Manager
 	var accounting *metering.Service
 	broken := &brokenLimitCheckpoints{}
-	apps := "    fail_open_marker: unused\n"
-	apps = "  open:\n    allowed_models: [fake-claude]\n    fail_mode: fail_open\n    budget: {usd_per_day: 1.00}\n"
+	apps := "  open:\n    allowed_models: [fake-claude]\n    fail_mode: fail_open\n    budget: {usd_per_day: 1.00}\n"
 	p := startPipelineWith(t, upstream.URL, "", proxy.Hooks{}, apps, func(manager *config.Manager, dataDir string, logger *slog.Logger) proxy.Accounting {
 		var err error
 		store, err = sqlite.Open(context.Background(), dataDir)

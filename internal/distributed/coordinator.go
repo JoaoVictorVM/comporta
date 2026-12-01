@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -248,7 +247,7 @@ func (c *Coordinator) sharedGate(ctx context.Context) (*sql.Tx, error) {
 		return nil, storage.ErrUnavailable
 	}
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('lock_timeout','2s',true),set_config('idle_in_transaction_session_timeout','10s',true),pg_advisory_xact_lock_shared($1)::text`, postgres.GateKey(c.o.Cluster)); err != nil {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return nil, storage.ErrUnavailable
 	}
 	return tx, nil
@@ -262,7 +261,7 @@ func (c *Coordinator) gate(ctx context.Context, app string, exclusiveApp bool) (
 		return nil, postgres.ClusterState{}, storage.ErrUnavailable
 	}
 	fail := func(err error) (*sql.Tx, postgres.ClusterState, error) {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return nil, postgres.ClusterState{}, err
 	}
 	// Bounded waits: a lock is never awaited past the admission deadline, and a
@@ -302,7 +301,7 @@ func (c *Coordinator) admitOnce(ctx context.Context, p limits.Policy, r limits.R
 	committed := false
 	defer func() {
 		if !committed {
-			tx.Rollback()
+			_ = tx.Rollback()
 		}
 	}()
 	view, err := postgres.AdmissionGate(ctx, tx, c.o.Cluster, p.App, r.RequestID, r.Subject.Hash, lease)
@@ -362,7 +361,7 @@ func (c *Coordinator) admitOnce(ctx context.Context, p limits.Policy, r limits.R
 		err = postgres.SaveZone(ctx, tx, p.App, *plan.Zone)
 	}
 	if err != nil {
-		tx.Rollback()
+		_ = tx.Rollback()
 		committed = true
 		c.undo(digest, lease.InstanceID, res, degraded)
 		return nil, plan.Decision, limits.Selection{}, err
@@ -387,15 +386,6 @@ func (c *Coordinator) admitOnce(ctx context.Context, p limits.Policy, r limits.R
 		decision.Budget = nil
 	}
 	return a, decision, plan.Selection, nil
-}
-
-func paused(state storage.PauseState, app string) bool {
-	for _, entry := range state.Apps {
-		if entry.App == app && entry.Paused {
-			return true
-		}
-	}
-	return false
 }
 
 func isRedisFailure(err error) bool {
@@ -485,7 +475,7 @@ func (c *Coordinator) promoteDegraded(ctx context.Context, app string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout='2s'`); err != nil {
 		return err
 	}
@@ -558,7 +548,7 @@ func (c *Coordinator) resolveCommit(res storage.Reservation, digest, owner strin
 	if err != nil {
 		return false
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgres.OperationKey(c.o.Cluster, res.RequestID)); err != nil {
 		return false
 	}
@@ -684,7 +674,7 @@ func (c *Coordinator) persistEnding(ctx context.Context, a *attempt, st storage.
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	scope := &postgres.Scope{Tx: tx}
 	sqlCtx := postgres.WithScope(call, scope)
 	if persist != nil {
@@ -824,14 +814,4 @@ func (c *Coordinator) Backlog() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.retry) + len(c.slots)
-}
-
-// sortedApps is used by the workers to process apps in a stable order.
-func sortedApps(apps map[string]bool) []string {
-	out := make([]string, 0, len(apps))
-	for app := range apps {
-		out = append(out, app)
-	}
-	slices.Sort(out)
-	return out
 }

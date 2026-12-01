@@ -37,11 +37,11 @@ type Dimension string
 
 const (
 	RequestsPerMinute Dimension = "requests_per_minute"
-	TokensPerMinute   Dimension = "tokens_per_minute"
+	TokensPerMinute   Dimension = "tokens_per_minute" // #nosec G101 -- a name or label, not a credential
 	MaxConcurrent     Dimension = "max_concurrent"
 	USDPerDay         Dimension = "usd_per_day"
 	USDPerMonth       Dimension = "usd_per_month"
-	TokensPerDay      Dimension = "tokens_per_day"
+	TokensPerDay      Dimension = "tokens_per_day" // #nosec G101 -- a name or label, not a credential
 	TokensPerMonth    Dimension = "tokens_per_month"
 )
 

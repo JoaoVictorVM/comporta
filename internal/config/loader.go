@@ -27,7 +27,7 @@ type FileSystem interface {
 
 type osFileSystem struct{}
 
-func (osFileSystem) Open(name string) (io.ReadCloser, error) { return os.Open(name) }
+func (osFileSystem) Open(name string) (io.ReadCloser, error) { return os.Open(name) } // #nosec G304 -- the path is chosen by the operator or the CI step, reading it is the purpose
 func (osFileSystem) Stat(name string) (fs.FileInfo, error)   { return os.Stat(name) }
 
 // PriceCatalog reports whether a model has a built-in price. Overrides in the

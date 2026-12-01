@@ -174,7 +174,7 @@ func TestRetentionKeepsOpenObligations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := FoldCheckpoint(ctx, tx, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), nil, nil); err != nil {
 		t.Fatal(err)
 	}
