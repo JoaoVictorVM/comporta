@@ -1,0 +1,370 @@
+name: Release
+
+# Releases come only from protected semantic version tags on main. Each job
+# gets the least privilege it needs: the jobs that hold an OIDC token sign and
+# attest artifacts already built and run no repository code, and the jobs that
+# write to the release or the registry hold no OIDC token. The release stays a
+# draft until a consumer-style verification of every asset passes.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CERT_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release.yml@${{ github.ref }}
+  CERT_ISSUER: https://token.actions.githubusercontent.com
+
+jobs:
+  preflight:
+    name: Tag, main and required checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+      image: ${{ steps.tag.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: tag
+        name: Check the tag, its commit and the absence of a previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-preflight.sh "$GITHUB_REF_NAME" "$GITHUB_SHA"
+
+  build:
+    name: Archives, SBOMs and checksums
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          args: release --clean
+      - name: Collect the release files and the linux binaries for the image
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          mkdir -p release release-bin
+          cp dist/comporta_"$VERSION"_*.tar.gz dist/comporta_"$VERSION"_*.zip dist/comporta_"$VERSION"_*.spdx.json dist/comporta_"$VERSION"_checksums.txt release/
+          for arch in amd64 arm64; do
+            mkdir -p "release-bin/linux_$arch"
+            tar -xzf "release/comporta_${VERSION}_linux_${arch}.tar.gz" -C "release-bin/linux_$arch" comporta
+          done
+          ls -l release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bin
+          path: release-bin/
+          if-no-files-found: error
+
+  image:
+    name: Multi-architecture image
+    needs: [preflight, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bin
+          path: release-bin
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Pushed by digest only. Version tags are added after verification, so a
+      # failed release never leaves a tag behind.
+      - id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: release
+          platforms: linux/amd64,linux/arm64
+          provenance: false
+          sbom: false
+          outputs: type=image,name=${{ needs.preflight.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.preflight.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Require both platforms in the manifest list
+        env:
+          REF: ${{ needs.preflight.outputs.image }}@${{ steps.push.outputs.digest }}
+        run: |
+          platforms="$(docker buildx imagetools inspect "$REF" --format '{{json .Manifest}}' | jq -r '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort | join(",")')"
+          echo "platforms: $platforms"
+          [ "$platforms" = "linux/amd64,linux/arm64" ]
+      - uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ needs.preflight.outputs.image }}@${{ steps.push.outputs.digest }}
+          format: spdx-json
+          output-file: comporta_${{ needs.preflight.outputs.version }}_image.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+          syft-version: v1.57.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-sbom
+          path: comporta_${{ needs.preflight.outputs.version }}_image.spdx.json
+          if-no-files-found: error
+
+  manifest:
+    name: Release manifest
+    needs: [preflight, build, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Relate archives, SBOMs, bundles and the image digest
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+          IMAGE: ${{ needs.preflight.outputs.image }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: >-
+          go run ./cmd/qualitygate release-manifest -dir release
+          -version "$VERSION" -commit "$GITHUB_SHA" -workflow "$GITHUB_WORKFLOW_REF"
+          -image "$IMAGE" -digest "$DIGEST"
+          > "comporta_${VERSION}_manifest.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manifest
+          path: comporta_${{ needs.preflight.outputs.version }}_manifest.json
+          if-no-files-found: error
+
+  sign:
+    name: Keyless signatures
+    needs: [preflight, image, manifest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{release,image-sbom,manifest}"
+          merge-multiple: true
+          path: release
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Every file gets a Sigstore bundle bound to this workflow's identity. A
+      # failure stops the release: there is no unsigned fallback.
+      - name: Sign every release file
+        run: |
+          cd release
+          for file in *; do
+            cosign sign-blob --yes --bundle "$file.sigstore.json" "$file" > /dev/null
+          done
+          ls -l
+      - name: Sign the image and attach its SBOM, by digest
+        env:
+          REF: ${{ needs.preflight.outputs.image }}@${{ needs.image.outputs.digest }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          cosign sign --yes "$REF"
+          cosign attest --yes --type spdxjson --predicate "release/comporta_${VERSION}_image.spdx.json" "$REF"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundles
+          path: release/*.sigstore.json
+          if-no-files-found: error
+
+  provenance:
+    name: SLSA provenance
+    needs: [preflight, image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release/*.tar.gz
+            release/*.zip
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ needs.preflight.outputs.image }}
+          subject-digest: ${{ needs.image.outputs.digest }}
+          push-to-registry: true
+
+  draft:
+    name: Draft release
+    needs: [preflight, build, sign, provenance]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{release,image-sbom,manifest,bundles}"
+          merge-multiple: true
+          path: release
+      - name: Create the draft with every asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+        run: |
+          flags=(--draft --verify-tag --title "v$VERSION" --notes "Verification: docs/release-verification.md")
+          [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${flags[@]}" release/*
+
+  verify:
+    name: Verify as a consumer
+    needs: [preflight, image, draft]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Download the draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir downloaded
+      - name: Verify checksums, signatures, SBOMs, provenance and the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          IMAGE: ${{ needs.preflight.outputs.image }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: bash scripts/release-verify.sh downloaded "$VERSION" "$IMAGE@$DIGEST"
+
+  promote:
+    name: Publish
+    needs: [preflight, image, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Tags are conveniences pointing at the verified digest; every verification
+      # command uses the digest. latest moves only for a stable release.
+      - name: Tag the verified image
+        env:
+          IMAGE: ${{ needs.preflight.outputs.image }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+          PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+        run: |
+          tags=(-t "$IMAGE:$VERSION")
+          [ "$PRERELEASE" = "true" ] || tags+=(-t "$IMAGE:latest")
+          docker buildx imagetools create "${tags[@]}" "$IMAGE@$DIGEST"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+        run: |
+          latest=true
+          [ "$PRERELEASE" = "true" ] && latest=false
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest="$latest"
+
+  cleanup:
+    name: Remove a failed draft
+    needs: [preflight, draft, verify, promote]
+    if: failure() && needs.draft.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # Only a draft is removed; a published release is never touched.
+      - name: Delete the unverified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          draft="$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)"
+          if [ "$draft" = "true" ]; then
+            gh release delete "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --yes
+          fi

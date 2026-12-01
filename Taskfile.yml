@@ -54,6 +54,14 @@ tasks:
     cmds:
       - bash scripts/zap.sh
 
+  release-check:
+    desc: Build a snapshot of the six archives with the pinned GoReleaser, without SBOMs or publishing, and check the release configuration
+    vars:
+      GORELEASER_VERSION: v2.20.3
+    cmds:
+      - go test -count=1 ./tests/release
+      - go run github.com/goreleaser/goreleaser/v2@{{.GORELEASER_VERSION}} release --snapshot --clean --skip=sbom,publish --parallelism 2
+
   bench-compare:
     desc: "Compare the declared benchmarks of a base commit with the working tree, as CI does (usage: task bench-compare BASE=main)"
     vars:

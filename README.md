@@ -728,6 +728,21 @@ curl http://127.0.0.1:8081/healthz
 
 App keys, `hmac.key` and SQLite DB/WAL/SHM live in the volume and survive recreating the container. Stop the service before copying a backup, or use a consistent SQLite backup that includes WAL, and keep the matching identity key. Allow time for the accounting flush before stopping the container. `COMPORTA_CONFIG` selects another configuration file, which is mounted read-only. The image has no shell or curl, so check it from the host. Reaching the service from another machine means publishing the proxy port elsewhere and adding its name to `allowed_hosts`; never publish the admin port that way.
 
+## Verifying a release
+
+Releases publish binaries for Linux, macOS and Windows on amd64 and arm64 and an image on GHCR. Every file and the image digest are signed with Cosign in keyless mode by the release workflow, each archive and the image have an SPDX SBOM, and SLSA provenance is attached as a GitHub attestation. Check the signature against the workflow identity and the issuer, never the signature alone:
+
+```sh
+VERSION=0.6.0
+cosign verify-blob \
+  --bundle "comporta_${VERSION}_linux_amd64.tar.gz.sigstore.json" \
+  --certificate-identity "https://github.com/JoaoVictorVM/comporta/.github/workflows/release.yml@refs/tags/v${VERSION}" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  "comporta_${VERSION}_linux_amd64.tar.gz"
+```
+
+Use the image by the digest listed in `comporta_<version>_manifest.json`, not by tag. [docs/release-verification.md](docs/release-verification.md) has the commands for checksums, the image, the SBOMs and the provenance.
+
 ## Development
 
 The repository uses [Task](https://taskfile.dev). `task --list` shows the available tasks, and `task check` runs formatting, static checks, tests, example validation and the vulnerability and secret scanners. The panel's generated files are committed: after changing a `.templ` file or the stylesheet run `task panel-assets`, which uses templ 0.3.906 through `go run` and downloads the Tailwind CSS standalone CLI 4.3.5 once into `bin/`, checking it against the checksum of its release; `task panel-check` fails when the committed output differs. The race detector needs a C toolchain: `task test-race`. `task test-privacy` runs the privacy test, `task test-sdk` runs the official Python SDKs at the versions pinned in `tests/sdk/requirements.txt`, and `task test-container` builds the image and verifies its restrictions, `task test-distributed` runs the shared stores and two `serve` processes against real Postgres and Redis containers, `task chart` checks the Helm chart and `task test-kubernetes` installs it on a throwaway kind cluster; none of them needs provider credentials. A test that adds a prompt builds it with `internal/testkit`, or the marked `prompt` helper in the SDK suite, and new destinations for data go in `tests/privacy/coverage.json` in the same change.

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/JoaoVictorVM/comporta/internal/qualitygate"
@@ -24,6 +25,7 @@ checks:
   threats    [-model docs/security/threat-model.md] [-root .]
   workflows  [-dir .github/workflows]
   fuzz       [-root .] [-list]
+  release-manifest -dir dist -version 1.2.3 -commit SHA -workflow ID -image ghcr.io/o/comporta -digest sha256:... [-check]
 `
 
 func main() {
@@ -112,6 +114,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		res, err = qualitygate.CheckWorkflowDir(*dir)
+	case "release-manifest":
+		dir := fs.String("dir", "dist", "directory with the release files")
+		version := fs.String("version", "", "version without the v prefix")
+		workflow := fs.String("workflow", "", "identity of the release workflow")
+		image := fs.String("image", "", "image repository")
+		digest := fs.String("digest", "", "digest of the image manifest list")
+		check := fs.Bool("check", false, "also require every SBOM and Sigstore bundle to be present")
+		if fs.Parse(rest) != nil {
+			return 2
+		}
+		if err := releaseManifest(stdout, *dir, *version, *commit, *workflow, *image, *digest, *check); err != nil {
+			fmt.Fprintf(stderr, "qualitygate release-manifest: %v\n", err)
+			return 1
+		}
+		return 0
 	case "fuzz":
 		root := fs.String("root", ".", "repository root")
 		list := fs.Bool("list", false, "print one 'package target' line per required target")
@@ -277,4 +294,32 @@ func threats(model, root string) (*qualitygate.Result, error) {
 		return nil, err
 	}
 	return qualitygate.CheckThreats(list, root), nil
+}
+
+func releaseManifest(stdout io.Writer, dir, version, commit, workflow, image, digest string, check bool) error {
+	f, err := os.Open(filepath.Join(dir, qualitygate.ChecksumsName(version))) // #nosec G304 -- the release directory is chosen by the workflow step
+	if err != nil {
+		return err
+	}
+	checksums, err := qualitygate.ParseChecksums(f)
+	f.Close()
+	if err != nil {
+		return err
+	}
+	m, err := qualitygate.BuildManifest(version, commit, workflow, checksums,
+		qualitygate.ManifestImage{Repository: image, Digest: digest, Platforms: qualitygate.ImagePlatforms})
+	if err != nil {
+		return err
+	}
+	if check {
+		if err := qualitygate.CheckReleaseDir(m, dir, checksums); err != nil {
+			return err
+		}
+	}
+	data, err := qualitygate.EncodeManifest(m)
+	if err != nil {
+		return err
+	}
+	_, err = stdout.Write(data)
+	return err
 }
