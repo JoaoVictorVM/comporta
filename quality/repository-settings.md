@@ -22,10 +22,12 @@ Status values: `enabled`, `disabled`, `pending`.
 
 Jobs that must pass on `main` before merge:
 
-- `CI`: Test (ubuntu-latest), Test (windows-latest), Test (macos-latest), Lint, Panel assets, Demo recording, Race detector, SDK compatibility, Container, Distributed (Postgres and Redis), Helm chart on kind, Scanners, Coverage of critical packages, Mutation (each critical package), Fuzz (short)
+- `CI`: Test (ubuntu-latest), Test (windows-latest), Test (macos-latest), Lint, Panel assets, Demo recording, Race detector, SDK compatibility, Container, Distributed (Postgres and Redis), Helm chart on kind, Scanners, Coverage of critical packages, Mutation (each critical package), Fuzz (short), Release dry run, Release smoke (each platform)
 - `Security`: gosec, CodeQL, Workflow and threat model checks
-- `Performance`: Benchmark comparison, Load scenario
+- `Performance`: Benchmark comparison, Load scenario, Concurrency invariant
 - `ZAP`: Panel scan
+
+The release workflow repeats a subset of this list before building anything (`scripts/release-preflight.sh`) and refuses a commit where any check run failed.
 
 ## How to check from the command line
 

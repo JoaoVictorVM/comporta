@@ -29,6 +29,7 @@ CI runs these, and a pull request is merged only when they pass:
 | Security | govulncheck, gosec, gitleaks, CodeQL, OWASP ZAP against an ephemeral panel | `task security`, `task zap` |
 | Performance | benchstat on declared benchmarks (base and head on the same runner) and the k6 latency scenario | `task bench-compare`, `task k6` |
 | Documentation | every threat in the threat model links to a test that exists | `task quality` |
+| Release | snapshot of the six archives with SBOMs, the multi-architecture image built without pushing, the manifest validated, and each archive run natively on its platform | `task release-check` |
 
 A failing gate is fixed, not silenced. Scanner exceptions need a minimal suppression next to the code or rule, a written justification and, where possible, a test that covers the risk.
 

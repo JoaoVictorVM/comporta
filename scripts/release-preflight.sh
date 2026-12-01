@@ -38,7 +38,7 @@ fi
 required=(
   "Lint" "Coverage of critical packages" "Fuzz (short)" "Race detector" "Scanners"
   "gosec" "CodeQL" "Workflow and threat model checks" "Panel scan"
-  "Benchmark comparison" "Load scenario" "Concurrency invariant"
+  "Benchmark comparison" "Load scenario" "Concurrency invariant" "Release dry run"
 )
 runs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$commit/check-runs?per_page=100" \
   --jq '.check_runs[] | select(.app.slug == "github-actions") | [.name, .status, (.conclusion // "")] | @tsv')"
