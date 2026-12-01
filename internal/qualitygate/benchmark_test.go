@@ -127,7 +127,7 @@ func TestLoadBenchmarkSet(t *testing.T) {
 		}
 		return p
 	}
-	good := "schema_version: 1\ncount: 10\nbenchmarks:\n  - package: ./internal/limits\n    pattern: ^BenchmarkReserveSettle$\n    names: [ReserveSettle]\n    metrics: [sec/op, B/op, allocs/op]\n"
+	good := "schema_version: 1\ncount: 10\nbenchtime: 200ms\nbenchmarks:\n  - package: ./internal/limits\n    pattern: ^BenchmarkReserveSettle$\n    names: [ReserveSettle]\n    metrics: [sec/op, B/op, allocs/op]\n"
 	set, err := LoadBenchmarkSet(write(good))
 	if err != nil {
 		t.Fatal(err)
@@ -137,12 +137,14 @@ func TestLoadBenchmarkSet(t *testing.T) {
 	}
 	for _, bad := range []string{
 		strings.Replace(good, "count: 10", "count: 5", 1),
+		strings.Replace(good, "benchtime: 200ms", "benchtime: fast", 1),
+		strings.Replace(good, "benchtime: 200ms\n", "", 1),
 		strings.Replace(good, "schema_version: 1", "schema_version: 2", 1),
 		strings.Replace(good, "allocs/op]", "ns/op]", 1),
 		strings.Replace(good, "./internal", "internal", 1),
 		strings.Replace(good, "^BenchmarkReserveSettle$", "(", 1),
 		good + "extra: true\n",
-		"schema_version: 1\ncount: 10\nbenchmarks: []\n",
+		"schema_version: 1\ncount: 10\nbenchtime: 1s\nbenchmarks: []\n",
 	} {
 		if _, err := LoadBenchmarkSet(write(bad)); err == nil {
 			t.Fatalf("accepted:\n%s", bad)

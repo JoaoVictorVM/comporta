@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -117,8 +118,9 @@ type RequiredBenchmark struct {
 
 // BenchmarkSet is the declared set of benchmarks compared on every pull request.
 type BenchmarkSet struct {
-	SchemaVersion int `yaml:"schema_version"`
-	Count         int `yaml:"count"`
+	SchemaVersion int    `yaml:"schema_version"`
+	Count         int    `yaml:"count"`
+	Benchtime     string `yaml:"benchtime"`
 	Benchmarks    []struct {
 		Package string   `yaml:"package"`
 		Pattern string   `yaml:"pattern"`
@@ -150,6 +152,9 @@ func LoadBenchmarkSet(path string) (*BenchmarkSet, error) {
 	}
 	if len(set.Benchmarks) == 0 {
 		return nil, fmt.Errorf("%s: no benchmark declared", path)
+	}
+	if d, err := time.ParseDuration(set.Benchtime); err != nil || d <= 0 {
+		return nil, fmt.Errorf("%s: benchtime %q is not a positive duration", path, set.Benchtime)
 	}
 	for i, b := range set.Benchmarks {
 		if !strings.HasPrefix(b.Package, "./") || b.Pattern == "" || len(b.Names) == 0 || len(b.Metrics) == 0 {
@@ -252,4 +257,15 @@ func relativeChange(base, head float64) float64 {
 		return math.Inf(1)
 	}
 	return (head - base) / base * 100
+}
+
+// Plan prints one line per declared package: count, benchtime, package and
+// pattern, for the script that runs base and head alternately.
+func (s *BenchmarkSet) Plan(w io.Writer) error {
+	for _, b := range s.Benchmarks {
+		if _, err := fmt.Fprintf(w, "%d %s %s %s\n", s.Count, s.Benchtime, b.Package, b.Pattern); err != nil {
+			return err
+		}
+	}
+	return nil
 }

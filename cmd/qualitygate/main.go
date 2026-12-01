@@ -18,7 +18,7 @@ const usage = `usage: qualitygate <check> [flags]
 checks:
   coverage   -profile cover.out [-floor 90] [-packages a,b]
   mutation   -report pkg=gremlins.json ... [-floor 70]
-  benchmark  -benchstat result.csv -config quality/benchmarks.yaml [-threshold 10]
+  benchmark  -benchstat result.csv -config quality/benchmarks.yaml [-threshold 10] | -plan
   k6         -report load.json
   sarif      -report results.sarif [-workspace .] [-rules quality/zap-rules.conf]
   threats    [-model docs/security/threat-model.md] [-root .]
@@ -68,8 +68,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		csvPath := fs.String("benchstat", "", "benchstat -format csv output")
 		cfg := fs.String("config", "quality/benchmarks.yaml", "declared benchmarks")
 		threshold := fs.Float64("threshold", qualitygate.BenchmarkThreshold, "largest accepted regression in percent")
+		plan := fs.Bool("plan", false, "print 'count benchtime package pattern' per declared package")
 		if fs.Parse(rest) != nil {
 			return 2
+		}
+		if *plan {
+			set, err := qualitygate.LoadBenchmarkSet(*cfg)
+			if err == nil {
+				err = set.Plan(stdout)
+			}
+			if err != nil {
+				fmt.Fprintf(stderr, "qualitygate benchmark: %v\n", err)
+				return 1
+			}
+			return 0
 		}
 		res, err = benchmark(*csvPath, *cfg, *threshold)
 	case "k6":

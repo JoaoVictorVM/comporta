@@ -1,0 +1,35 @@
+# Benchmarks compared on every pull request, base against head, on the same
+# runner and toolchain. Only CPU-bound benchmarks are listed: anything that
+# touches disk, the network or containers is too noisy to gate on.
+#
+# A regression above 10% fails: in sec/op when benchstat finds it significant,
+# and in B/op or allocs/op always. A benchmark missing on one side fails as an
+# incompatible baseline.
+schema_version: 1
+count: 10
+benchtime: 200ms
+benchmarks:
+  - package: ./internal/limits
+    pattern: ^BenchmarkReserveSettle$
+    names: [ReserveSettle]
+    metrics: [sec/op, B/op, allocs/op]
+  - package: ./internal/loopguard
+    pattern: ^(BenchmarkCheckDistinctUsers|BenchmarkCheckRepeatedSignature)$
+    names: [CheckDistinctUsers, CheckRepeatedSignature]
+    metrics: [sec/op, B/op, allocs/op]
+  - package: ./internal/proxy
+    pattern: ^(BenchmarkParseAndPatch|BenchmarkSSEFraming|BenchmarkIdentityStage)$
+    names: [ParseAndPatch, SSEFraming, IdentityStage]
+    metrics: [sec/op, B/op, allocs/op]
+  - package: ./internal/responsecache
+    pattern: ^(BenchmarkLookupHit|BenchmarkCaptureStream)$
+    names: [LookupHit, CaptureStream]
+    metrics: [sec/op, B/op, allocs/op]
+  - package: ./internal/sensitivedata
+    pattern: ^(BenchmarkScan|BenchmarkScanAdversarial)$
+    names: [Scan, ScanAdversarial]
+    metrics: [sec/op, B/op, allocs/op]
+  - package: ./internal/telemetry
+    pattern: ^BenchmarkObservation$
+    names: [Observation]
+    metrics: [sec/op, B/op, allocs/op]

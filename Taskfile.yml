@@ -54,6 +54,27 @@ tasks:
     cmds:
       - bash scripts/zap.sh
 
+  bench-compare:
+    desc: "Compare the declared benchmarks of a base commit with the working tree, as CI does (usage: task bench-compare BASE=main)"
+    vars:
+      BASE: '{{.BASE | default "main"}}'
+    cmds:
+      - rm -rf bin/quality/base bin/quality/bench && mkdir -p bin/quality/base
+      - git archive {{.BASE}} | tar -x -C bin/quality/base
+      - bash scripts/bench-compare.sh bin/quality/base . bin/quality/bench
+      - go run ./cmd/qualitygate benchmark -benchstat bin/quality/bench/benchstat.csv
+
+  k6:
+    desc: "Run the k6 load scenario through the gateway and check the latency targets. Needs k6 on PATH (usage: task k6 DURATION=1m for a shorter run)"
+    vars:
+      DURATION: '{{.DURATION | default "5m"}}'
+    env:
+      COMPORTA_LOAD_DURATION: '{{.DURATION}}'
+    cmds:
+      - mkdir -p bin/quality
+      - COMPORTA_LOAD_REPORT="$PWD/bin/quality/load.json" go test -count=1 -timeout 60m -run '^TestLoadScenario$' -v ./tests/performance
+      - go run ./cmd/qualitygate k6 -report bin/quality/load.json
+
   panel-assets:
     desc: Regenerate the panel templates and stylesheet with the pinned templ and Tailwind standalone CLI (downloaded once into bin/ and checked by its checksum)
     cmds:

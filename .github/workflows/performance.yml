@@ -1,0 +1,114 @@
+name: Performance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmarks:
+    name: Benchmark comparison
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: head/go.mod
+      # Base is the merge base with the target branch for a pull request, and
+      # the previous commit for a push. Both sides run on this same runner with
+      # the same toolchain.
+      - name: Check out the base
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          cd head
+          if [ -n "$BASE_REF" ]; then
+            base="$(git merge-base HEAD "origin/$BASE_REF")"
+          elif [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            base="$BEFORE"
+          else
+            base="$(git rev-parse HEAD^)"
+          fi
+          echo "base commit $base"
+          mkdir ../base
+          git archive "$base" | tar -x -C ../base
+      - name: Run base and head alternately
+        run: bash head/scripts/bench-compare.sh base head "$RUNNER_TEMP/bench"
+      - name: Fail on a regression above 10%
+        working-directory: head
+        run: >-
+          go run ./cmd/qualitygate benchmark
+          -benchstat "$RUNNER_TEMP/bench/benchstat.csv"
+          -config quality/benchmarks.yaml
+          | tee "$RUNNER_TEMP/bench/gate.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: benchmarks
+          path: ${{ runner.temp }}/bench/
+          if-no-files-found: ignore
+
+  load:
+    name: Load scenario
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      # Downloaded from the release and checked against its published checksum.
+      - name: Install k6
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o k6.tar.gz https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-amd64.tar.gz
+          echo "5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87  k6.tar.gz" | sha256sum -c -
+          tar -xzf k6.tar.gz
+          echo "K6=$RUNNER_TEMP/k6-v2.4.0-linux-amd64/k6" >> "$GITHUB_ENV"
+      # 200 requests per second for 5 minutes after a 30 second warm-up, for
+      # JSON and streaming, straight at the fake provider and through the
+      # gateway.
+      - name: Measure the latency the gateway adds
+        env:
+          COMPORTA_LOAD_REPORT: ${{ runner.temp }}/load.json
+        run: go test -count=1 -timeout 55m -run '^TestLoadScenario$' -v ./tests/performance
+      - name: Require added p95 below 5 ms and added p95 TTFB below 10 ms
+        run: go run ./cmd/qualitygate k6 -report "$RUNNER_TEMP/load.json" | tee "$RUNNER_TEMP/load-gate.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: load
+          path: |
+            ${{ runner.temp }}/load.json
+            ${{ runner.temp }}/load-gate.json
+          if-no-files-found: ignore
+
+  concurrency:
+    name: Concurrency invariant
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      # 500 concurrent calls at one per-user budget, 100 rounds, checked against
+      # the real limit state: overshoot never above the largest reservation in
+      # flight and nothing left reserved.
+      - name: 500 concurrent requests, 100 rounds
+        env:
+          COMPORTA_LIMITS_ROUNDS: "100"
+        run: go test -count=1 -timeout 35m -run '^(TestFiveHundredConcurrentBudgetOneHundredRuns|TestMultipleUnderestimatedInFlightExposeGuaranteeBoundary)$' -v ./tests/integration
