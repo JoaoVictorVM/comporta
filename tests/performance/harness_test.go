@@ -68,7 +68,7 @@ func TestHarnessMeasuresDirectAndGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer stack.Stop()
+	defer func() { _ = stack.Stop() }()
 	for _, stream := range []bool{false, true} {
 		direct, directBody := post(t, stack.ProviderURL, "", Payload(stream))
 		gateway, gatewayBody := post(t, stack.GatewayURL, stack.Key, Payload(stream))

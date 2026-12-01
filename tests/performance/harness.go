@@ -107,7 +107,7 @@ func (b *lockedBuffer) String() string {
 }
 
 func start(name string, args []string, env []string) (*Process, error) {
-	cmd := exec.Command(name, args...)
+	cmd := exec.Command(name, args...) // #nosec G204 -- the harness runs the comporta binary it built and the pinned k6, with fixed arguments
 	cmd.Env = append(os.Environ(), env...)
 	out := &lockedBuffer{}
 	cmd.Stdout, cmd.Stderr = out, out
@@ -223,7 +223,7 @@ func StartStack(ctx context.Context, binary, dir string) (*Stack, error) {
 		return nil, err
 	}
 	env := []string{"COMPORTA_LOAD_PROVIDER_KEY=synthetic-load-provider-key"}
-	out, err := exec.CommandContext(ctx, binary, "keys", "create", "load", "--config", config).CombinedOutput()
+	out, err := exec.CommandContext(ctx, binary, "keys", "create", "load", "--config", config).CombinedOutput() // #nosec G204 -- the harness runs the comporta binary it built and the pinned k6, with fixed arguments
 	if err != nil {
 		_ = s.Stop()
 		return nil, fmt.Errorf("keys create: %v: %s", err, out)
@@ -285,14 +285,14 @@ func RunK6(ctx context.Context, o Options, mode, target, key string) (*qualityga
 		return nil, err
 	}
 	out := filepath.Join(o.Dir, fmt.Sprintf("%s-%d.json", mode, time.Now().UnixNano()))
-	cmd := exec.CommandContext(ctx, o.K6, "run", "--quiet", "--no-usage-report", o.Script)
+	cmd := exec.CommandContext(ctx, o.K6, "run", "--quiet", "--no-usage-report", o.Script) // #nosec G204 -- the harness runs the comporta binary it built and the pinned k6, with fixed arguments
 	cmd.Env = append(os.Environ(),
 		"TARGET="+target, "API_KEY="+key, "MODE="+mode, "PAYLOAD="+payload, "SUMMARY="+out,
 		fmt.Sprintf("RATE=%g", o.Rate), "WARMUP="+o.Warmup.String(), "DURATION="+o.Duration.String())
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("k6 %s %s: %v: %s", mode, target, err, tail(string(output), 2000))
 	}
-	f, err := os.Open(out)
+	f, err := os.Open(out) // #nosec G304 -- the summary k6 wrote in the harness directory
 	if err != nil {
 		return nil, err
 	}

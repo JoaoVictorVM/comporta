@@ -297,7 +297,7 @@ func threats(model, root string) (*qualitygate.Result, error) {
 }
 
 func releaseManifest(stdout io.Writer, dir, version, commit, workflow, image, digest string, check bool) error {
-	f, err := os.Open(filepath.Join(dir, qualitygate.ChecksumsName(version))) // #nosec G304 -- the release directory is chosen by the workflow step
+	f, err := os.Open(filepath.Join(dir, qualitygate.ChecksumsName(version))) // #nosec G304,G703 -- the release directory is chosen by the workflow step
 	if err != nil {
 		return err
 	}
