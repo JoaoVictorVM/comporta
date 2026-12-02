@@ -49,7 +49,7 @@ func inspectPermissions(path string) (bool, error) {
 			ace.Mask&readAccessMask == 0 {
 			continue
 		}
-		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)) // #nosec G103 -- reads the SID inside an ACE returned by the Windows API, as its documentation requires
 		if !containsSID(trusted, sid) {
 			return true, nil
 		}

@@ -33,7 +33,7 @@ func (s *Store) PanelTopUsers(ctx context.Context, app, from, through string) ([
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, `SELECT subject,anonymous,sum(cost_microusd)::bigint,sum(requests)::bigint FROM usage_daily WHERE scope='user' AND app_name=$1 AND day>=$2 AND day<=$3 GROUP BY subject,anonymous ORDER BY sum(cost_microusd) DESC,subject,anonymous LIMIT $4`, app, from, through, storage.PanelTopUsers)
 	if err != nil {
 		return nil, storage.ErrUnavailable
@@ -64,7 +64,7 @@ func (s *Store) PanelModelMix(ctx context.Context, app string, from, until time.
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, `SELECT coalesce(model_used,''),count(*),sum(cost_microusd)::bigint FROM requests WHERE app_name=$1 AND attempt_index>=1 AND started_at>=$2 AND started_at<$3 GROUP BY coalesce(model_used,'') ORDER BY count(*) DESC,coalesce(model_used,'') LIMIT $4`, app, micros(from), micros(until), storage.PanelMaxModels)
 	if err != nil {
 		return nil, storage.ErrUnavailable
@@ -102,7 +102,7 @@ func (s *Store) PanelRequests(ctx context.Context, f storage.PanelRequestFilter)
 	if err != nil {
 		return page, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var clauses []string
 	var args []any
 	next := func() string { return "$" + strconv.Itoa(len(args)) }
@@ -131,7 +131,7 @@ func (s *Store) PanelRequests(ctx context.Context, f storage.PanelRequestFilter)
 	args = append(args, before.AttemptIndex)
 	clauses = append(clauses, `(started_at,request_id,attempt_index)<(`+at+`,`+id+`,`+next()+`)`)
 	args = append(args, limit+1)
-	rows, err := tx.QueryContext(ctx, `SELECT record_json::text FROM requests WHERE `+strings.Join(clauses, ` AND `)+` ORDER BY started_at DESC,request_id DESC,attempt_index DESC LIMIT `+next(), args...)
+	rows, err := tx.QueryContext(ctx, `SELECT record_json::text FROM requests WHERE `+strings.Join(clauses, ` AND `)+` ORDER BY started_at DESC,request_id DESC,attempt_index DESC LIMIT `+next(), args...) // #nosec G202 -- only placeholders and constant column or table names are concatenated; values are bound
 	if err != nil {
 		return page, storage.ErrUnavailable
 	}
@@ -168,7 +168,7 @@ func (s *Store) PanelRequest(ctx context.Context, requestID string, attempt int)
 	if err != nil {
 		return record, false, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var data string
 	err = tx.QueryRowContext(ctx, `SELECT record_json::text FROM requests WHERE request_id=$1 AND attempt_index=$2`, requestID, attempt).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -206,12 +206,12 @@ func (s *Store) PanelEvents(ctx context.Context, f storage.PanelEventFilter) (ev
 		query += ` AND type IN (` + strings.Join(marks, ",") + `)`
 	}
 	args = append(args, limit+1)
-	query += ` ORDER BY occurred_at DESC,event_id DESC LIMIT $` + strconv.Itoa(len(args))
+	query += ` ORDER BY occurred_at DESC,event_id DESC LIMIT $` + strconv.Itoa(len(args)) // #nosec G202 -- only placeholders and constant column or table names are concatenated; values are bound
 	tx, err := s.panelTx(ctx)
 	if err != nil {
 		return page, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return page, storage.ErrUnavailable
@@ -254,7 +254,7 @@ func (s *Store) PanelProviders(ctx context.Context, from, until time.Time) ([]st
 	if err != nil {
 		return nil, nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	start, end := micros(from), micros(until)
 	rows, err := tx.QueryContext(ctx, `WITH sent AS (SELECT provider,latency_us,error_class,input_tokens,cache_read_tokens `+panelSentAttempts+`),
 ranked AS (SELECT provider,latency_us,row_number() OVER (PARTITION BY provider ORDER BY latency_us) AS rn,count(*) OVER (PARTITION BY provider) AS n FROM sent),
@@ -305,7 +305,7 @@ func (s *Store) PanelWatermark(ctx context.Context) (storage.PanelWatermark, err
 	if err != nil {
 		return w, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	since := time.Now().Add(-storage.WatermarkSpan).UnixMicro()
 	err = tx.QueryRowContext(ctx, `SELECT coalesce((SELECT max(finished_at) FROM requests),0),(SELECT count(*) FROM requests WHERE finished_at>=$1),coalesce((SELECT max(occurred_at) FROM events),0),(SELECT count(*) FROM events WHERE occurred_at>=$1)`, since).
 		Scan(&w.RequestsLatest, &w.RequestsRecent, &w.EventsLatest, &w.EventsRecent)

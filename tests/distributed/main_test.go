@@ -6,7 +6,6 @@ package distributed
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
@@ -284,10 +283,6 @@ func (c *cluster) db() *sql.DB {
 	}
 	c.t.Cleanup(func() { db.Close() })
 	return db
-}
-
-func withDeadline(d time.Duration) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), d)
 }
 
 func runBinary(args ...string) (string, error) {

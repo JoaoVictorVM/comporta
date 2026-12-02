@@ -136,7 +136,7 @@ func insertReservation(ctx context.Context, tx *sql.Tx, r storage.Reservation, o
 			args = append(args, r.RequestID, r.AttemptIndex, i, item.Scope, item.Subject, item.Anonymous, item.Dimension, item.WindowStart, item.WindowEnd, item.Timezone, item.Reserved)
 			payload.Deltas = append(payload.Deltas, storage.DeltaFor(item, 0, item.Reserved))
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO limit_reservation_items VALUES `+strings.Join(values, ","), args...); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO limit_reservation_items VALUES `+strings.Join(values, ","), args...); err != nil { // #nosec G202 -- only placeholders and constant column or table names are concatenated; values are bound
 			return 0, databaseError(err)
 		}
 	}
@@ -267,6 +267,7 @@ func settleTx(ctx context.Context, tx *sql.Tx, st storage.Settlement) (int64, er
 			args = append(args, indices[i], st.Settled[i])
 			payload.Deltas = append(payload.Deltas, storage.DeltaFor(item, st.Settled[i], -item.Reserved))
 		}
+		// #nosec G202 -- only placeholders and constant column or table names are concatenated; values are bound
 		if _, err = tx.ExecContext(ctx, `UPDATE limit_reservation_items i SET settled=v.settled FROM (VALUES `+strings.Join(values, ",")+`) AS v(item_index,settled)
 WHERE i.request_id=$1 AND i.attempt_index=$2 AND i.item_index=v.item_index`, args...); err != nil {
 			return 0, databaseError(err)
@@ -328,7 +329,7 @@ func (s *Store) LoadLimits(ctx context.Context, rateSince time.Time) (storage.Li
 	if err != nil {
 		return state, databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var cp storage.LimitCheckpoint
 	var created, watermark int64
 	var metadata string
@@ -653,6 +654,6 @@ func (s *Store) Evidence(ctx context.Context, requestID string, attempt int) (*s
 	if err != nil {
 		return nil, storage.ErrUnavailable
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	return evidence(ctx, tx, requestID, attempt)
 }

@@ -90,7 +90,7 @@ apps:
 		response, err := http.DefaultClient.Do(request)
 		if err == nil {
 			status = response.StatusCode
-			io.Copy(io.Discard, response.Body)
+			_, _ = io.Copy(io.Discard, response.Body)
 			response.Body.Close()
 			if status == 200 {
 				break

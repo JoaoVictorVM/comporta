@@ -8,15 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-)
-
-const (
-	replaceRetryWindow = 2 * time.Second
-	replaceRetryDelay  = 20 * time.Millisecond
 )
 
 func privateSecurityAttributes(inherit bool) (*windows.SecurityAttributes, error) {
@@ -157,7 +151,7 @@ func daclIsPrivate(descriptor *windows.SECURITY_DESCRIPTOR) (bool, error) {
 		if ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE {
 			return false, nil
 		}
-		if !containsSID(trusted, (*windows.SID)(unsafe.Pointer(&ace.SidStart))) {
+		if !containsSID(trusted, (*windows.SID)(unsafe.Pointer(&ace.SidStart))) { // #nosec G103 -- reads the SID inside an ACE returned by the Windows API, as its documentation requires
 			return false, nil
 		}
 	}
@@ -188,37 +182,3 @@ func containsSID(sids []*windows.SID, target *windows.SID) bool {
 	}
 	return false
 }
-
-// replaceFile retries because antivirus, indexers and readers without delete
-// sharing can hold the destination open for a moment.
-func replaceFile(from, to string) error {
-	source, err := windows.UTF16PtrFromString(from)
-	if err != nil {
-		return err
-	}
-	target, err := windows.UTF16PtrFromString(to)
-	if err != nil {
-		return err
-	}
-	deadline := time.Now().Add(replaceRetryWindow)
-	for {
-		err := windows.MoveFileEx(source, target, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
-		if err == nil || !isTransientOpenError(err) || time.Now().After(deadline) {
-			return err
-		}
-		time.Sleep(replaceRetryDelay)
-	}
-}
-
-// syncDir does nothing: Windows cannot sync a directory handle, and the file was
-// already flushed and moved with write-through.
-func syncDir(string) error { return nil }
-
-func isTransientOpenError(err error) bool {
-	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) ||
-		errors.Is(err, windows.ERROR_ACCESS_DENIED) ||
-		errors.Is(err, windows.ERROR_LOCK_VIOLATION) ||
-		errors.Is(err, windows.Errno(errDeletePending))
-}
-
-const errDeletePending = 303

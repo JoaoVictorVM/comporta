@@ -7,9 +7,6 @@ import (
 	"regexp"
 )
 
-// maxIDLength keeps converted identifiers within what every protocol accepts.
-const maxIDLength = 64
-
 var portableID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // ToolID returns an identifier every protocol accepts for a tool call. A

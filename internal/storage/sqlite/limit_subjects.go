@@ -174,7 +174,7 @@ func (s *Store) ForgetLimitSubject(ctx context.Context, app, subject string, ano
 	if err != nil {
 		return databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if err = unlinkLimitSubjects(ctx, tx, app, subject, anonymous); err != nil {
 		return err
 	}

@@ -183,17 +183,6 @@ func TestStaleGenerationCannotRestorePolicy(t *testing.T) {
 	}
 }
 
-type staticSource struct {
-	mu       sync.Mutex
-	snapshot *config.Snapshot
-}
-
-func (s *staticSource) Capture() *config.Snapshot {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.snapshot
-}
-
 const baseConfig = `timezone: UTC
 providers:
   anthropic:

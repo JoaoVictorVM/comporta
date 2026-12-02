@@ -776,8 +776,8 @@ func (m *Manager) budgetStatus(p Policy, user Subject, civil time.Time, tz strin
 }
 
 func smallerFraction(a, b *BudgetStatus) bool {
-	ahi, alo := bits.Mul64(uint64(a.Remaining), uint64(b.Limit))
-	bhi, blo := bits.Mul64(uint64(b.Remaining), uint64(a.Limit))
+	ahi, alo := bits.Mul64(uint64(a.Remaining), uint64(b.Limit)) // #nosec G115 -- operands are validated non-negative before the 128-bit product
+	bhi, blo := bits.Mul64(uint64(b.Remaining), uint64(a.Limit)) // #nosec G115 -- operands are validated non-negative before the 128-bit product
 	return ahi < bhi || (ahi == bhi && alo < blo)
 }
 

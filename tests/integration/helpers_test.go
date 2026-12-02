@@ -361,8 +361,11 @@ func startConfiguredGateway(t testing.TB, fake fakeprovider.Options, options gat
 	}
 	built.runtime = runtime
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- runtime.Run(ctx) }()
+	done := make(chan struct{})
+	go func() {
+		_ = runtime.Run(ctx)
+		close(done)
+	}()
 	t.Cleanup(func() {
 		cancel()
 		select {

@@ -97,7 +97,7 @@ func NewKey(p KeyParts) Key {
 
 func writeInt(h hash.Hash, v int64) {
 	var b [8]byte
-	binary.BigEndian.PutUint64(b[:], uint64(v))
+	binary.BigEndian.PutUint64(b[:], uint64(v)) // #nosec G115 -- generation numbers are positive, the bytes only feed a hash
 	h.Write(b[:])
 }
 

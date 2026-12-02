@@ -10,7 +10,7 @@ func (s *Store) Retain(ctx context.Context, cutoff time.Time) error {
 	for _, table := range []struct{ name, column string }{{"requests", "finished_at"}, {"events", "occurred_at"}} {
 		for {
 			s.mu.Lock()
-			result, err := s.db.ExecContext(ctx, `DELETE FROM `+table.name+` WHERE rowid IN(SELECT rowid FROM `+table.name+` WHERE `+table.column+` < ? LIMIT 1000)`, cutoff.UnixMicro())
+			result, err := s.db.ExecContext(ctx, `DELETE FROM `+table.name+` WHERE rowid IN(SELECT rowid FROM `+table.name+` WHERE `+table.column+` < ? LIMIT 1000)`, cutoff.UnixMicro()) // #nosec G202 -- only placeholders and constant column or table names are concatenated; values are bound
 			s.mu.Unlock()
 			if err != nil {
 				return databaseError(err)

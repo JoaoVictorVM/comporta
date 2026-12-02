@@ -30,7 +30,7 @@ var (
 func appLockKey(app string) int64 {
 	h := fnv.New64a()
 	h.Write([]byte("keys:" + app))
-	return int64(h.Sum64())
+	return int64(h.Sum64()) // #nosec G115 -- a hash folded into a signed key, any bit pattern is valid
 }
 
 func (k *KeyStore) Create(ctx context.Context, app string) (keys.Created, error) {
@@ -352,7 +352,7 @@ func originLockKey(surface string, origin [32]byte) int64 {
 	h := fnv.New64a()
 	h.Write([]byte("auth:" + surface))
 	h.Write(origin[:])
-	return int64(h.Sum64())
+	return int64(h.Sum64()) // #nosec G115 -- a hash folded into a signed key, any bit pattern is valid
 }
 
 // Read returns the window of one origin without changing it.

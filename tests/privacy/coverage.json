@@ -25,6 +25,7 @@
     "internal/proxy/sensitive_test.go",
     "internal/proxy/sensitive_handler_test.go",
     "internal/proxy/rehydration_test.go",
+    "internal/proxy/sensitive_coverage_test.go",
     "tests/integration/proxy_sensitive_test.go",
     "tests/integration/sensitive_admin_test.go",
     "tests/integration/sensitive_bench_test.go",

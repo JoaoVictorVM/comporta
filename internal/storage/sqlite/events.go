@@ -25,7 +25,7 @@ func (s *Store) Publish(ctx context.Context, e events.Event) error {
 	if err != nil {
 		return databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	inserted, err := putEvent(ctx, tx, e, string(payload))
 	if err != nil || !inserted {
 		return err
@@ -98,7 +98,7 @@ func (s *Store) ReadEvents(ctx context.Context, f events.Filter) (events.Page, e
 	query := `SELECT event_id,type,occurred_at,coalesce(request_id,''),coalesce(app_name,''),coalesce(user_hash,''),anonymous,payload_json FROM events WHERE (?='' OR app_name=?) AND occurred_at>=? AND occurred_at<? AND (occurred_at,event_id)>(?,?)`
 	args := []any{f.App, f.App, from, until, afterTime, afterID}
 	if len(f.Types) > 0 {
-		query += ` AND type IN (` + strings.TrimSuffix(strings.Repeat("?,", len(f.Types)), ",") + `)`
+		query += ` AND type IN (` + strings.TrimSuffix(strings.Repeat("?,", len(f.Types)), ",") + `)` // #nosec G202 -- only placeholders and constant column or table names are concatenated; values are bound
 		for _, kind := range f.Types {
 			if !events.ValidType(kind) {
 				return page, storage.ErrInvalid

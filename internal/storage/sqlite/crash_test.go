@@ -68,7 +68,7 @@ func TestCrashRecoveryDoesNotDoubleCharge(t *testing.T) {
 			if err = child.Start(); err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { child.Process.Kill(); child.Wait() })
+			t.Cleanup(func() { _ = child.Process.Kill(); _ = child.Wait() })
 			scanner := bufio.NewScanner(stdout)
 			ready := false
 			for scanner.Scan() {
@@ -83,7 +83,7 @@ func TestCrashRecoveryDoesNotDoubleCharge(t *testing.T) {
 			if err = child.Process.Kill(); err != nil {
 				t.Fatal(err)
 			}
-			child.Wait()
+			_ = child.Wait()
 			s, err := Open(context.Background(), dir)
 			if err != nil {
 				t.Fatal(err)

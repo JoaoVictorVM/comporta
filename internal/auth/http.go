@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	headerAPIKey        = "X-Api-Key"
+	headerAPIKey        = "X-Api-Key" // #nosec G101 -- a name or label, not a credential
 	headerAnthropicVer  = "Anthropic-Version"
 	headerAuthorization = "Authorization"
 	maxCredentialHeader = 256

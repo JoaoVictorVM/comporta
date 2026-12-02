@@ -24,7 +24,7 @@ func exclusiveGate(ctx context.Context, db *sql.DB, cluster string, wait time.Du
 		return nil, storage.ErrUnavailable
 	}
 	if _, err := tx.ExecContext(ctx, `SELECT set_config('lock_timeout',$1,true),pg_advisory_xact_lock($2)::text`, strconv.FormatInt(wait.Milliseconds(), 10)+"ms", postgres.GateKey(cluster)); err != nil {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return nil, ErrRebuildBusy
 	}
 	return tx, nil
@@ -63,7 +63,7 @@ func (c *Coordinator) Rebuild(ctx context.Context, quarantine time.Duration) err
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	cluster, err := postgres.LoadCluster(ctx, tx, c.o.Cluster)
 	if err != nil {
 		return err
@@ -230,7 +230,7 @@ func (c *Coordinator) Rebuild(ctx context.Context, quarantine time.Duration) err
 		}
 		c.publish(limitEvent(events.LimitStateRecovered, "", now, "", seconds))
 	}
-	go func() {
+	go func() { // #nosec G118 -- dropping the old namespace must outlive the recovery call, bounded by its own timeout
 		drop, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		_ = c.o.Redis.DropNamespace(drop, c.o.Cluster, old)
@@ -288,7 +288,7 @@ func (c *Coordinator) Takeover(ctx context.Context, dead postgres.Lease) error {
 	}
 	won, err := postgres.FenceLease(ctx, tx, dead)
 	if err != nil || !won {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -370,7 +370,7 @@ func (c *Coordinator) ReconcileOrphans(ctx context.Context) error {
 func checkpointKey(cluster string) int64 {
 	h := fnv.New64a()
 	h.Write([]byte("checkpoint:" + cluster))
-	return int64(h.Sum64())
+	return int64(h.Sum64()) // #nosec G115 -- a hash folded into a signed key, any bit pattern is valid
 }
 
 // Checkpoint folds the ledger into budget_state under a short exclusive gate.
@@ -380,7 +380,7 @@ func (c *Coordinator) Checkpoint(ctx context.Context) error {
 	if err != nil {
 		return nil
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var elected bool
 	if err := tx.QueryRowContext(ctx, `SELECT pg_try_advisory_xact_lock($1)`, checkpointKey(c.o.Cluster)).Scan(&elected); err != nil || !elected {
 		return nil

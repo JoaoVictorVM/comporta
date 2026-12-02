@@ -143,7 +143,7 @@ func (s *Service) compute(app string, kind byte, id string) Hash {
 // writeFramed prefixes the length, which keeps two different pairs of app and ID from
 // concatenating into the same input.
 func writeFramed(mac hash.Hash, value string) {
-	mac.Write(binary.BigEndian.AppendUint32(nil, uint32(len(value))))
+	mac.Write(binary.BigEndian.AppendUint32(nil, uint32(len(value)))) // #nosec G115 -- value length is bounded far below 2^32 by the validator
 	mac.Write([]byte(value))
 }
 

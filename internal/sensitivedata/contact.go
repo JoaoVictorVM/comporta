@@ -70,17 +70,17 @@ func emailAt(s string, at int) (start, end int, ok bool) {
 // validDomain checks labels in place, without splitting: an @ storm must not
 // allocate per candidate.
 func validDomain(domain string) bool {
-	labels, start := 0, 0
-	for i := 0; i <= len(domain); i++ {
-		if i < len(domain) && domain[i] != '.' {
-			continue
-		}
-		label := domain[start:i]
+	labels := 0
+	for rest := domain; ; {
+		label, next, more := strings.Cut(rest, ".")
 		if label == "" || len(label) > maxLabel || label[0] == '-' || label[len(label)-1] == '-' {
 			return false
 		}
 		labels++
-		start = i + 1
+		if !more {
+			break
+		}
+		rest = next
 	}
 	tld := domain[strings.LastIndexByte(domain, '.')+1:]
 	if labels < 2 || len(tld) < 2 {

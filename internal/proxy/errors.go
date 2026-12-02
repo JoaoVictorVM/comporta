@@ -234,7 +234,7 @@ func writePayload(w http.ResponseWriter, status int, data []byte) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_, _ = w.Write(data)
+	_, _ = w.Write(data) // #nosec G705 -- JSON bodies built by the gateway with Content-Type application/json
 }
 
 // sseErrorEvent renders the failure for a stream already committed, when the HTTP

@@ -245,7 +245,7 @@ func TestToolIDsRemainSignatureRelevant(t *testing.T) {
 	if openai("a") == openai("b") {
 		t.Fatal("openai: a new tool_call_id kept the signature")
 	}
-	if openai("a") != openai("a") || !openai("a").Known {
+	if first, again := openai("a"), openai("a"); first != again || !first.Known {
 		t.Fatal("openai: a stable id must keep the signature")
 	}
 }

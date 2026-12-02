@@ -167,7 +167,7 @@ func (rt *Runtime) Run(ctx context.Context) error {
 }
 
 func newServer(operations context.Context, inFlight *tracker, handler http.Handler) *http.Server {
-	server := &http.Server{
+	server := &http.Server{ // #nosec G112 -- the header deadline is set per connection from the active configuration, see TestSlowHeadersTimeout
 		Handler:                      inFlight.wrap(handler),
 		MaxHeaderBytes:               maxHeaderBytes,
 		BaseContext:                  func(net.Listener) context.Context { return operations },

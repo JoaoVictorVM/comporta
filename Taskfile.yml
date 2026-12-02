@@ -3,6 +3,10 @@ version: "3"
 vars:
   GOVULNCHECK_VERSION: v1.9.0
   GITLEAKS_VERSION: v8.30.1
+  GREMLINS_VERSION: v0.7.0
+  GOLANGCI_LINT_VERSION: v2.15.0
+  GOSEC_VERSION: v2.30.0
+  CRITICAL_PACKAGES: ./internal/limits,./internal/auth,./internal/responsecache,./internal/proxy
 
 tasks:
   build:
@@ -31,9 +35,53 @@ tasks:
       - test -z "$(gofmt -l .)"
 
   lint:
-    desc: Run static checks
+    desc: Run go vet and golangci-lint with the pinned version
     cmds:
       - go vet ./...
+      - go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{{.GOLANGCI_LINT_VERSION}} run ./...
+
+  security:
+    desc: Run gosec (G104 is covered by errcheck in lint), govulncheck, gitleaks and the workflow and threat model checks
+    cmds:
+      - go run github.com/securego/gosec/v2/cmd/gosec@{{.GOSEC_VERSION}} -quiet -exclude=G104 ./...
+      - task: vuln
+      - task: secrets
+      - go run ./cmd/qualitygate workflows
+      - go run ./cmd/qualitygate threats
+
+  zap:
+    desc: Scan an ephemeral panel with OWASP ZAP as CI does. Linux only, needs Docker with host networking
+    cmds:
+      - bash scripts/zap.sh
+
+  release-check:
+    desc: Build a snapshot of the six archives with the pinned GoReleaser, without SBOMs or publishing, and check the release configuration
+    vars:
+      GORELEASER_VERSION: v2.20.3
+    cmds:
+      - go test -count=1 ./tests/release
+      - go run github.com/goreleaser/goreleaser/v2@{{.GORELEASER_VERSION}} release --snapshot --clean --skip=sbom,publish --parallelism 2
+
+  bench-compare:
+    desc: "Compare the declared benchmarks of a base commit with the working tree, as CI does (usage: task bench-compare BASE=main)"
+    vars:
+      BASE: '{{.BASE | default "main"}}'
+    cmds:
+      - rm -rf bin/quality/base bin/quality/bench && mkdir -p bin/quality/base
+      - git archive {{.BASE}} | tar -x -C bin/quality/base
+      - bash scripts/bench-compare.sh bin/quality/base . bin/quality/bench
+      - go run ./cmd/qualitygate benchmark -benchstat bin/quality/bench/benchstat.csv
+
+  k6:
+    desc: "Run the k6 load scenario through the gateway and check the latency targets. Needs k6 on PATH (usage: task k6 DURATION=1m for a shorter run)"
+    vars:
+      DURATION: '{{.DURATION | default "5m"}}'
+    env:
+      COMPORTA_LOAD_DURATION: '{{.DURATION}}'
+    cmds:
+      - mkdir -p bin/quality
+      - COMPORTA_LOAD_REPORT="$PWD/bin/quality/load.json" go test -count=1 -timeout 60m -run '^TestLoadScenario$' -v ./tests/performance
+      - go run ./cmd/qualitygate k6 -report bin/quality/load.json
 
   panel-assets:
     desc: Regenerate the panel templates and stylesheet with the pinned templ and Tailwind standalone CLI (downloaded once into bin/ and checked by its checksum)
@@ -103,6 +151,38 @@ tasks:
     desc: Install the chart on a throwaway kind cluster with two replicas. Needs Docker, kind, kubectl and helm
     cmds:
       - go test -tags kubernetes -count=1 -timeout 40m ./tests/kubernetes
+
+  quality:
+    desc: Check the quality gate tools, the workflow pinning and the required fuzz targets
+    cmds:
+      - go test ./internal/qualitygate ./cmd/qualitygate
+      - go run ./cmd/qualitygate workflows
+      - go run ./cmd/qualitygate fuzz
+
+  coverage:
+    desc: Measure the whole suite against each critical package and require 90% per package
+    cmds:
+      - mkdir -p bin/quality
+      - go test -covermode=atomic -timeout 30m -coverpkg={{.CRITICAL_PACKAGES}} -coverprofile=bin/quality/cover.out ./...
+      - go run ./cmd/qualitygate coverage -profile bin/quality/cover.out
+
+  mutation:
+    desc: "Mutation testing of one critical package with the pinned gremlins and a 70% floor (slow; usage: task mutation PKG=internal/limits)"
+    requires:
+      vars: [PKG]
+    cmds:
+      - mkdir -p bin/quality
+      - go run github.com/go-gremlins/gremlins/cmd/gremlins@{{.GREMLINS_VERSION}} unleash --output bin/quality/mutation.json ./{{.PKG}}
+      - go run ./cmd/qualitygate mutation -packages {{.PKG}} -report {{.PKG}}=bin/quality/mutation.json
+
+  fuzz:
+    desc: "Fuzz every required target (default 30s each; usage: task fuzz FUZZTIME=5m)"
+    vars:
+      FUZZTIME: '{{.FUZZTIME | default "30s"}}'
+    cmds:
+      - mkdir -p bin/quality
+      - go run ./cmd/qualitygate fuzz -list > bin/quality/fuzz-targets.txt
+      - bash scripts/fuzz.sh bin/quality/fuzz-targets.txt {{.FUZZTIME}}
 
   vuln:
     desc: Scan dependencies for known vulnerabilities

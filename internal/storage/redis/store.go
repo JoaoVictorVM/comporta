@@ -553,7 +553,7 @@ func (s *Store) Confirm(ctx context.Context, request string, attempt int) error 
 // confirmed.
 func (s *Store) Orphans(ctx context.Context, before time.Time, limit int64) ([]string, error) {
 	k := s.Keys()
-	members, err := s.client.ZRangeByScore(ctx, k.Pending(), &goredis.ZRangeBy{Min: "-inf", Max: strconv.FormatInt(before.UnixMilli(), 10), Count: limit}).Result()
+	members, err := s.client.ZRangeArgs(ctx, goredis.ZRangeArgs{Key: k.Pending(), Start: "-inf", Stop: strconv.FormatInt(before.UnixMilli(), 10), ByScore: true, Count: limit}).Result()
 	return members, classify(err)
 }
 

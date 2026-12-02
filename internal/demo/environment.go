@@ -222,7 +222,9 @@ func (e *environment) serveFake(ctx context.Context) error {
 	case <-ctx.Done():
 	}
 	e.stopFake()
-	<-served
+	if err := <-served; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
 	return nil
 }
 

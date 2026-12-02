@@ -19,6 +19,9 @@ func isLetter(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 
 
 func isAlnum(c byte) bool { return isDigit(c) || isLetter(c) }
 
+// alnumAt reports whether s has an alphanumeric byte at i, false outside s.
+func alnumAt(s string, i int) bool { return i >= 0 && i < len(s) && isAlnum(s[i]) }
+
 // numberStart reports whether a numeric token may begin at i. A digit, a letter or an
 // underscore before it means the number is part of a longer identifier; a separator
 // glued to a previous digit means it continues a longer number.

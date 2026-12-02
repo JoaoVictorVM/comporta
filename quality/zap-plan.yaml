@@ -1,0 +1,64 @@
+# OWASP ZAP Automation Framework plan for the admin panel.
+#
+# The target is an ephemeral panel on loopback with synthetic data
+# (tests/security). The harness logs in through the real form and hands only
+# the session cookie to ZAP, which adds it to every request through a replacer
+# rule given on the command line (see .github/workflows/zap.yml). Login, logout and
+# the live SSE stream stay out of the crawl: login and logout would end the
+# session, and the stream never finishes; the harness checks the login and the
+# session separately, before and after the scan.
+#
+# This is a passive (baseline) scan. Severity is decided by the quality gate
+# on the SARIF report: High and Medium fail, Low and Informational are
+# published. Reviewed exceptions live in quality/zap-rules.conf.
+env:
+  contexts:
+    - name: panel
+      urls:
+        - ${ZAP_TARGET}/
+      includePaths:
+        - ${ZAP_TARGET}/.*
+      excludePaths:
+        - ${ZAP_TARGET}/login.*
+        - ${ZAP_TARGET}/logout.*
+        - ${ZAP_TARGET}/panel/live.*
+  parameters:
+    failOnError: true
+    failOnWarning: false
+    progressToStdout: true
+
+jobs:
+  # Every protected screen must answer 200 with the session, so a failed
+  # login stops the plan instead of scanning only the login redirect.
+  - type: requestor
+    requests:
+      - {url: "${ZAP_TARGET}/", method: GET, responseCode: 200}
+      - {url: "${ZAP_TARGET}/apps", method: GET, responseCode: 200}
+      - {url: "${ZAP_TARGET}/users", method: GET, responseCode: 200}
+      - {url: "${ZAP_TARGET}/providers", method: GET, responseCode: 200}
+      - {url: "${ZAP_TARGET}/configuration", method: GET, responseCode: 200}
+      - {url: "${ZAP_TARGET}/requests", method: GET, responseCode: 200}
+      - {url: "${ZAP_TARGET}/events", method: GET, responseCode: 200}
+
+  - type: spider
+    parameters:
+      context: panel
+      maxDuration: 5
+
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 10
+
+  - type: report
+    parameters:
+      template: traditional-json
+      reportDir: /zap/wrk/report
+      reportFile: zap-report.json
+    risks: [high, medium, low, info]
+
+  - type: report
+    parameters:
+      template: sarif-json
+      reportDir: /zap/wrk/report
+      reportFile: zap-report.sarif.json
+    risks: [high, medium, low, info]

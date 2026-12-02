@@ -138,14 +138,14 @@ func (s *Store) QueryDaily(ctx context.Context, selector storage.UsageSelector) 
 			clauses = append(clauses, `(app_name=$`+strconv.Itoa(n+1)+` AND subject=$`+strconv.Itoa(n+2)+` AND anonymous=$`+strconv.Itoa(n+3)+`)`)
 			args = append(args, subject.App, subject.Subject, subject.Anonymous)
 		}
-		query += ` AND (` + strings.Join(clauses, ` OR `) + `)`
+		query += ` AND (` + strings.Join(clauses, ` OR `) + `)` // #nosec G202 -- only placeholders and constant column or table names are concatenated; values are bound
 	}
 	query += ` ORDER BY day,timezone,app_name`
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return nil, storage.ErrUnavailable
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, storage.ErrUnavailable
@@ -162,7 +162,7 @@ func (s *Store) Retain(ctx context.Context, cutoff time.Time) error {
 		{"events", "event_id", "occurred_at"},
 	} {
 		for {
-			result, err := s.db.ExecContext(ctx, `DELETE FROM `+table.name+` WHERE (`+table.key+`) IN (SELECT `+table.key+` FROM `+table.name+` WHERE `+table.column+` < $1 LIMIT 1000)`, micros(cutoff))
+			result, err := s.db.ExecContext(ctx, `DELETE FROM `+table.name+` WHERE (`+table.key+`) IN (SELECT `+table.key+` FROM `+table.name+` WHERE `+table.column+` < $1 LIMIT 1000)`, micros(cutoff)) // #nosec G202 -- only placeholders and constant column or table names are concatenated; values are bound
 			if err != nil {
 				return databaseError(err)
 			}

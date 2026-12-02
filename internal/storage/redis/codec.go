@@ -77,8 +77,7 @@ func parseBuckets(app string, subject limits.Subject, fields []string) ([]limits
 		scope = "user"
 	}
 	type acc struct {
-		b       limits.SharedBucket
-		present bool
+		b limits.SharedBucket
 	}
 	byPrefix := map[string]*acc{}
 	for i := 0; i+1 < len(fields); i += 2 {

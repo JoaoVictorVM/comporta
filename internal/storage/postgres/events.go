@@ -71,7 +71,7 @@ func (s *Store) ReadEvents(ctx context.Context, f events.Filter) (events.Page, e
 		query += ` AND type IN (` + strings.Join(marks, ",") + `)`
 	}
 	args = append(args, limit+1)
-	query += ` ORDER BY occurred_at,event_id LIMIT $` + strconv.Itoa(len(args))
+	query += ` ORDER BY occurred_at,event_id LIMIT $` + strconv.Itoa(len(args)) // #nosec G202 -- only placeholders and constant column or table names are concatenated; values are bound
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return page, storage.ErrUnavailable

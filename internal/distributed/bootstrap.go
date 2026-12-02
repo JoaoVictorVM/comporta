@@ -36,7 +36,7 @@ func Bootstrap(ctx context.Context, sql *postgres.Store, redis *redisstore.Store
 	if err != nil {
 		return postgres.ClusterState{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgres.GateKey(cluster)); err != nil {
 		return postgres.ClusterState{}, err
 	}

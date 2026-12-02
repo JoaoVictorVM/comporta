@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	tokenEnvironment = "COMPORTA_ADMIN_TOKEN"
+	tokenEnvironment = "COMPORTA_ADMIN_TOKEN" // #nosec G101 -- a name or label, not a credential
 	defaultAdminURL  = "http://127.0.0.1:8081"
 	clientTimeout    = 30 * time.Second
 )

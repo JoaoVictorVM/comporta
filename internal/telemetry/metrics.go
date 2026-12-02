@@ -180,16 +180,6 @@ func (f *family) value(labels ...string) int64 {
 	return 0
 }
 
-// histogramCount returns how many observations one combination holds.
-func (f *family) histogramCount(labels ...string) uint64 {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if s, ok := f.series[strings.Join(labels, "\xff")]; ok {
-		return s.count
-	}
-	return 0
-}
-
 // size is the number of ordinary combinations.
 func (f *family) size() int {
 	f.mu.Lock()

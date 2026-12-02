@@ -183,7 +183,7 @@ func TestObservabilityProfileDashboardReady(t *testing.T) {
 		"query.start_time_max": {time.Now().Add(time.Minute).UTC().Format(time.RFC3339Nano)},
 		"query.num_traces":     {"50"},
 	}
-	byTrace := map[string]map[string]bool{}
+	var byTrace map[string]map[string]bool
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
 		var found struct {
 			Result struct {

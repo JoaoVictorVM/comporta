@@ -82,7 +82,7 @@ func (s *Store) AdmitContinuation(ctx context.Context, r storage.Record, res sto
 	if err != nil {
 		return 0, databaseError(err)
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	current, err := readOperation(ctx, tx, r.RequestID)
 	if err != nil {
 		return 0, err

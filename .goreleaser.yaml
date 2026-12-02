@@ -1,24 +1,60 @@
 version: 2
 
+# Builds are reproducible: the Go version comes from go.mod, paths are trimmed,
+# the build ID is empty and file times come from the commit, never from the
+# runner. Publishing, signing and provenance happen in the release workflow,
+# so this file only produces the archives, SBOMs and checksums in dist/.
+
+project_name: comporta
+
+before:
+  hooks:
+    - go mod verify
+
 builds:
   - id: comporta
     main: ./cmd/comporta
     binary: comporta
     env:
       - CGO_ENABLED=0
-    goos: [linux, windows, darwin]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -buildid=
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
 
 archives:
   - id: comporta
+    ids: [comporta]
+    name_template: "comporta_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
     format_overrides:
       - goos: windows
         formats: [zip]
     files:
-      - README.md
-      - examples/*
-      - schema/comporta.schema.json
+      - src: README.md
+        info:
+          mtime: "{{ .CommitDate }}"
 
 checksum:
-  name_template: checksums.txt
+  name_template: "comporta_{{ .Version }}_checksums.txt"
+  algorithm: sha256
+
+sboms:
+  - id: archives
+    artifacts: archive
+    documents:
+      - "{{ trimsuffix (trimsuffix .ArtifactName \".tar.gz\") \".zip\" }}.spdx.json"
+    cmd: syft
+    args: ["$artifact", "--output", "spdx-json=$document"]
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-dev"
+
+changelog:
+  disable: true
+
+release:
+  disable: true

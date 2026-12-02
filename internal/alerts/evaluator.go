@@ -140,8 +140,8 @@ func (e Evaluator) budgetScope(ctx context.Context, snapshot *config.Snapshot, a
 
 // reached compares spent/limit >= threshold/100 exactly, in 128 bits.
 func reached(spent, limit, threshold int64) bool {
-	hi1, lo1 := bits.Mul64(uint64(spent), 100)
-	hi2, lo2 := bits.Mul64(uint64(limit), uint64(threshold))
+	hi1, lo1 := bits.Mul64(uint64(spent), 100)               // #nosec G115 -- operands are validated non-negative before the 128-bit product
+	hi2, lo2 := bits.Mul64(uint64(limit), uint64(threshold)) // #nosec G115 -- operands are validated non-negative before the 128-bit product
 	return hi1 > hi2 || (hi1 == hi2 && lo1 >= lo2)
 }
 

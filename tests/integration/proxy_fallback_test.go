@@ -194,7 +194,7 @@ func TestFallbackReloadPinsRoutingAndPrice(t *testing.T) {
 	if response.StatusCode != 529 {
 		t.Fatalf("new request after reload: %d", response.StatusCode)
 	}
-	response, _ = gw.call("/v1/messages", key, modelBody(testkit.AnthropicBody(), "fake-haiku"))
+	gw.call("/v1/messages", key, modelBody(testkit.AnthropicBody(), "fake-haiku"))
 	gw.results.waitCount(t, 4)
 	for _, r := range gw.records(t) {
 		if r.ModelUsed == "fake-haiku" && r.AttemptIndex == 1 && r.Quote.Price.Output != 3_000_000 {

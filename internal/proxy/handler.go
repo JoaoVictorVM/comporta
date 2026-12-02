@@ -184,7 +184,7 @@ func (w *trackedWriter) Write(data []byte) (int, error) {
 		w.status = http.StatusOK
 	}
 	w.committed = true
-	return w.ResponseWriter.Write(data)
+	return w.ResponseWriter.Write(data) // #nosec G705 -- JSON bodies built by the gateway with Content-Type application/json
 }
 
 // Unwrap lets ResponseController reach the underlying connection.

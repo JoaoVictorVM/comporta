@@ -5,6 +5,7 @@
 !go.sum
 !cmd
 !internal
+!release-bin
 **/*_test.go
 **/testdata
 **/.env*

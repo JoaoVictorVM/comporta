@@ -1,5 +1,10 @@
 # Comporta
 
+[![CI](https://github.com/JoaoVictorVM/comporta/actions/workflows/ci.yml/badge.svg)](https://github.com/JoaoVictorVM/comporta/actions/workflows/ci.yml)
+[![Security](https://github.com/JoaoVictorVM/comporta/actions/workflows/security.yml/badge.svg)](https://github.com/JoaoVictorVM/comporta/actions/workflows/security.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/JoaoVictorVM/comporta/badge)](https://scorecard.dev/viewer/?uri=github.com/JoaoVictorVM/comporta)
+[![Release signature](https://img.shields.io/badge/releases-signed%20with%20Sigstore-2e7d32)](docs/release-verification.md)
+
 Open-source LLM gateway, in development.
 
 **Current state:** this repository delivers the configuration runtime, the app key lifecycle, the request proxy, usage metering, per-app and per-user limits and budgets, a loop guard for runaway agents, sensitive data detection with redaction and blocking, limit policies (block, downgrade and warn, allowed models and output caps), fallback routing across a chain of models of the same API format, an exact-match response cache in memory, operator commands (pause, resume, user deletion and usage queries) through an authenticated admin API, a read-only admin panel with live updates, alerts to signed webhooks, Discord, Slack and ntfy, observability: Prometheus metrics on the admin listener, optional OpenTelemetry traces and a Compose profile with Prometheus, Grafana and Jaeger, and a self-contained demo (`comporta demo`) that shows the protections on simulated traffic. `comporta serve` opens the proxy and admin listeners and forwards SDK traffic to the configured providers, with authentication, streaming, hot reload and a built-in fake provider.
@@ -727,6 +732,57 @@ curl http://127.0.0.1:8081/healthz
 ```
 
 App keys, `hmac.key` and SQLite DB/WAL/SHM live in the volume and survive recreating the container. Stop the service before copying a backup, or use a consistent SQLite backup that includes WAL, and keep the matching identity key. Allow time for the accounting flush before stopping the container. `COMPORTA_CONFIG` selects another configuration file, which is mounted read-only. The image has no shell or curl, so check it from the host. Reaching the service from another machine means publishing the proxy port elsewhere and adding its name to `allowed_hosts`; never publish the admin port that way.
+
+## Verifying a release
+
+Releases publish binaries for Linux, macOS and Windows on amd64 and arm64 and an image on GHCR. Every file and the image digest are signed with Cosign in keyless mode by the release workflow, each archive and the image have an SPDX SBOM, and SLSA provenance is attached as a GitHub attestation. Check the signature against the workflow identity and the issuer, never the signature alone:
+
+```sh
+VERSION=0.6.0
+cosign verify-blob \
+  --bundle "comporta_${VERSION}_linux_amd64.tar.gz.sigstore.json" \
+  --certificate-identity "https://github.com/JoaoVictorVM/comporta/.github/workflows/release.yml@refs/tags/v${VERSION}" \
+  --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+  "comporta_${VERSION}_linux_amd64.tar.gz"
+```
+
+Use the image by the digest listed in `comporta_<version>_manifest.json`, not by tag. [docs/release-verification.md](docs/release-verification.md) has the commands for checksums, the image, the SBOMs and the provenance.
+
+## Benchmarks
+
+The gateway's targets are an added p95 latency below 5 ms without streaming and an added p95 time to first byte below 10 ms with streaming, at 200 requests per second for 5 minutes, measured against the fake provider so that provider time is excluded. CI runs the k6 scenario on every pull request and fails when a target is missed, and compares the Go microbenchmarks of base and head with benchstat, failing on a regression above 10%.
+
+| Path | Added p95 | Target |
+|---|---|---|
+| JSON, latency | pending | < 5 ms |
+| Streaming, time to first byte | pending | < 10 ms |
+
+Results come from the latest approved commit on a GitHub-hosted runner; [docs/benchmarks.md](docs/benchmarks.md) has the methodology, the environment and the limits of these numbers.
+
+## Why not LiteLLM?
+
+[LiteLLM](https://github.com/BerriAI/litellm) is the most complete open-source LLM gateway: it speaks to well over a hundred providers, has a large ecosystem of logging and observability integrations, and a broad feature set around its proxy. If you need many providers, or a feature Comporta does not have, use it.
+
+Comporta makes a narrower set of trade-offs:
+
+| | Comporta | LiteLLM |
+|---|---|---|
+| Scope | Anthropic and OpenAI wire formats, with translation between them | Unified interface to many providers |
+| Deployment | One static Go binary, SQLite by default; Postgres and Redis only for several replicas | Python service; its proxy keeps keys and spend in a database |
+| Budgets under concurrency | Worst-case reservations before sending; overshoot bounded by the largest reservation in flight, tested with 500 concurrent calls, 100 times | See its documentation for its budget semantics |
+| Prompt content | Never stored or logged, by design and with no option to enable it; checked by a privacy canary | Configurable logging and callbacks |
+| End-user identity | Stored only as an app-scoped HMAC pseudonym | Tracked per end user; see its documentation for how identifiers are stored |
+| Sensitive data | Built-in detection of CPF, CNPJ, cards, Brazilian phones, PIX keys and secrets, with redaction or blocking in memory | Through guardrail integrations |
+| Supply chain | Signed releases with SBOM and provenance, threat model mapped to tests | See its release process |
+
+The rows describe Comporta's documented and tested behavior; for LiteLLM's current features, read its documentation, which changes often.
+
+## Security
+
+- [SECURITY.md](SECURITY.md): supported versions and private vulnerability reporting.
+- [Threat model](docs/security/threat-model.md): assets, trust boundaries and STRIDE threats, each linked to a control and to tests that CI proves exist.
+- [Architecture decisions](docs/adr/): why the main designs are the way they are.
+- [CONTRIBUTING.md](CONTRIBUTING.md): the checks every change passes, including a regression test for every bug fix.
 
 ## Development
 

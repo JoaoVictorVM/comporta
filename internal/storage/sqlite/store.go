@@ -59,8 +59,7 @@ func Prepare(ctx context.Context, dir string) (*Store, error) {
 	}
 	ok, err := tryLock(lock)
 	if err != nil || !ok {
-		lock.Close()
-		return nil, errors.New("usage directory is already in use")
+		return nil, errors.Join(errors.New("usage directory is already in use"), lock.Close())
 	}
 	s := &Store{lock: lock, dir: dir}
 	for _, name := range []string{"usage.sqlite", "usage.sqlite-wal", "usage.sqlite-shm"} {
@@ -94,7 +93,9 @@ func (s *Store) Initialize(ctx context.Context) error {
 		if e != nil {
 			return errInsecure
 		}
-		f.Close()
+		if e := f.Close(); e != nil {
+			return errInsecure
+		}
 	}
 	uriPath := filepath.ToSlash(path)
 	if filepath.VolumeName(path) != "" {

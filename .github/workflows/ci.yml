@@ -49,6 +49,28 @@ jobs:
             go run ./cmd/comporta config validate "$file"
           done
 
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      # Built from its module at a fixed version, with the toolchain of go.mod.
+      - name: Install golangci-lint
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+      - name: golangci-lint on Linux, Windows and macOS sources
+        run: |
+          for os in linux windows darwin; do
+            echo "::group::GOOS=$os"
+            GOOS=$os "$(go env GOPATH)/bin/golangci-lint" run ./...
+            echo "::endgroup::"
+          done
+
   panel:
     name: Panel assets
     runs-on: ubuntu-latest
@@ -194,6 +216,222 @@ jobs:
         run: scripts/check-chart.sh
       - name: Install on kind with two replicas, hardened context and network policy
         run: go test -tags kubernetes -count=1 -timeout 40m ./tests/kubernetes
+
+  coverage:
+    name: Coverage of critical packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Choose the privacy marker of this run
+        shell: bash
+        run: echo "COMPORTA_PRIVACY_MARKER=cmpcanary$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')" >> "$GITHUB_ENV"
+      # The whole suite counts, integration tests included, but each package is
+      # judged on its own statements.
+      - name: Collect coverage of the critical packages
+        run: >-
+          go test -covermode=atomic -timeout 30m
+          -coverpkg=./internal/limits,./internal/auth,./internal/responsecache,./internal/proxy
+          -coverprofile="$RUNNER_TEMP/cover.out" ./...
+      - name: Require 90% per package
+        run: go run ./cmd/qualitygate coverage -profile "$RUNNER_TEMP/cover.out" | tee "$RUNNER_TEMP/coverage.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage
+          path: |
+            ${{ runner.temp }}/cover.out
+            ${{ runner.temp }}/coverage.json
+          if-no-files-found: ignore
+
+  mutation:
+    name: Mutation (${{ matrix.package }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [internal/limits, internal/auth, internal/responsecache, internal/proxy]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      # Built from its module at a fixed version, verified by the Go checksum
+      # database; the same version runs locally through task mutation. It needs
+      # Go 1.27 to build, so only the tool uses that toolchain: the mutants
+      # still run on the toolchain of go.mod.
+      - name: Install gremlins
+        env:
+          GOTOOLCHAIN: go1.27.4
+        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0
+      # A mutant can turn a bounded loop into one that allocates forever, and
+      # the runner dies before gremlins' timeout. The address space cap makes
+      # that test fail instead, which counts the mutant as killed.
+      - name: Mutate the package
+        run: |
+          ulimit -v 8000000
+          gremlins unleash --workers 2 --timeout-coefficient 5 --output "$RUNNER_TEMP/mutation.json" "./${{ matrix.package }}"
+      - name: Require a 70% score
+        run: >-
+          go run ./cmd/qualitygate mutation
+          -packages "${{ matrix.package }}"
+          -report "${{ matrix.package }}=$RUNNER_TEMP/mutation.json"
+          | tee "$RUNNER_TEMP/mutation-gate.json"
+      - name: Name the artifact
+        if: always()
+        run: echo "MUTATION_ARTIFACT=mutation-$(basename '${{ matrix.package }}')" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ env.MUTATION_ARTIFACT }}
+          path: |
+            ${{ runner.temp }}/mutation.json
+            ${{ runner.temp }}/mutation-gate.json
+          if-no-files-found: ignore
+
+  release-dry-run:
+    name: Release dry run
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
+      # The same configuration as the release, without tags, signatures or
+      # publication, and without any write permission.
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          args: release --snapshot --clean --skip=publish
+      - name: Check the release configuration and the archives
+        run: |
+          go test -count=1 ./tests/release
+          version="$(jq -r .version dist/metadata.json)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          for f in dist/comporta_"$version"_*.tar.gz; do
+            [ "$(tar -tzf "$f" | sort | tr '\n' ' ')" = "README.md comporta " ] || { echo "$f has unexpected content"; exit 1; }
+          done
+          for f in dist/comporta_"$version"_*.zip; do
+            [ "$(unzip -Z1 "$f" | sort | tr '\n' ' ')" = "README.md comporta.exe " ] || { echo "$f has unexpected content"; exit 1; }
+          done
+          for f in dist/comporta_"$version"_*.spdx.json; do
+            jq -e '.spdxVersion and (.packages | length > 0)' "$f" > /dev/null
+          done
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the release image for both platforms, without pushing
+        run: |
+          for arch in amd64 arm64; do
+            mkdir -p "release-bin/linux_$arch"
+            tar -xzf "dist/comporta_${VERSION}_linux_${arch}.tar.gz" -C "release-bin/linux_$arch" comporta
+          done
+          docker buildx build --target release --platform linux/amd64,linux/arm64 \
+            --output "type=oci,dest=$RUNNER_TEMP/image.tar" .
+          digest="$(tar -xOf "$RUNNER_TEMP/image.tar" index.json | jq -r '.manifests[0].digest')"
+          platforms="$(tar -xOf "$RUNNER_TEMP/image.tar" "blobs/sha256/${digest#sha256:}" | jq -r '[.manifests[].platform | select(.os != "unknown") | "\(.os)/\(.architecture)"] | sort | join(",")')"
+          [ "$platforms" = "linux/amd64,linux/arm64" ] || { echo "platforms: $platforms"; exit 1; }
+          go run ./cmd/qualitygate release-manifest -dir dist -version "$VERSION" -commit "$GITHUB_SHA" \
+            -workflow "$GITHUB_WORKFLOW_REF" -image ghcr.io/joaovictorvm/comporta -digest "$digest" > dist/manifest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dry-run
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.spdx.json
+            dist/*_checksums.txt
+            dist/manifest.json
+          if-no-files-found: error
+
+  release-smoke:
+    name: Release smoke (${{ matrix.os }})
+    needs: release-dry-run
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, archive: linux_amd64.tar.gz}
+          - {os: ubuntu-24.04-arm, archive: linux_arm64.tar.gz}
+          - {os: macos-latest, archive: darwin_arm64.tar.gz}
+          - {os: windows-latest, archive: windows_amd64.zip}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dry-run
+          path: dist
+      # The archive built for this platform must run natively: it validates an
+      # example and refuses an invalid one.
+      - name: Run the archive natively
+        shell: bash
+        env:
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          file="$(ls dist/comporta_*_"$ARCHIVE")"
+          want="$(grep " $(basename "$file")\$" dist/comporta_*_checksums.txt | cut -d' ' -f1)"
+          # macOS ships a BSD sha256sum without --strict, so the digest is compared directly.
+          if command -v shasum > /dev/null; then
+            got="$(shasum -a 256 "$file" | cut -d' ' -f1)"
+          else
+            got="$(sha256sum "$file" | cut -d' ' -f1)"
+          fi
+          if [ -z "$want" ] || [ "$got" != "$want" ]; then
+            echo "checksum mismatch for $file: $got, expected $want"
+            exit 1
+          fi
+          mkdir smoke
+          case "$file" in
+            *.zip) unzip -q "$file" -d smoke; bin=smoke/comporta.exe ;;
+            *) tar -xzf "$file" -C smoke; bin=smoke/comporta ;;
+          esac
+          "$bin" config validate examples/comporta.yaml
+          if "$bin" config validate README.md; then echo "an invalid file was accepted"; exit 1; fi
+
+  fuzz:
+    name: Fuzz (short)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      # The inventory fails before any fuzzing time is spent when a required
+      # target disappeared.
+      - name: Check the required fuzz targets
+        run: go run ./cmd/qualitygate fuzz -list > "$RUNNER_TEMP/fuzz-targets.txt"
+      - name: Fuzz each required target for 30 seconds
+        run: scripts/fuzz.sh "$RUNNER_TEMP/fuzz-targets.txt" 30s
+      # A crasher is written under testdata/fuzz; it is kept as an artifact so it
+      # can be committed as a regression seed.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fuzz-crashers
+          path: internal/**/testdata/fuzz/
+          if-no-files-found: ignore
 
   scan:
     name: Scanners

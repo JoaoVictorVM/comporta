@@ -164,7 +164,7 @@ func (s *Store) inTx(ctx context.Context, fn func(tx *sql.Tx) (notify func(), er
 	if err != nil {
 		return storage.ErrUnavailable
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	notify, err := fn(tx)
 	if err != nil {
 		return err

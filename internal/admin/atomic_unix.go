@@ -4,9 +4,7 @@ package admin
 
 import (
 	"errors"
-	"io/fs"
 	"os"
-	"path/filepath"
 
 	"golang.org/x/sys/unix"
 )
@@ -17,32 +15,14 @@ const (
 	broaderThanUser = 0o077
 )
 
-// ensurePrivateDir never touches the mode of a directory that already exists:
-// that remains a decision of the operator.
-func ensurePrivateDir(dir string) error {
-	if info, err := os.Stat(dir); err == nil {
-		if !info.IsDir() {
-			return errInsecure
-		}
-		return nil
-	}
-	if err := os.MkdirAll(filepath.Dir(dir), privateDirMode); err != nil {
-		return err
-	}
-	if err := os.Mkdir(dir, privateDirMode); err != nil && !errors.Is(err, fs.ErrExist) {
-		return err
-	}
-	return nil
-}
-
 func createPrivateFile(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, privateFileMode)
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, privateFileMode) // #nosec G304 -- the path comes from the operator configuration and O_NOFOLLOW refuses symlinks
 }
 
 // openPrivate opens without following links and checks the opened handle, so the
 // file inspected is the file read. O_NONBLOCK keeps a planted FIFO from hanging.
 func openPrivate(path string) (*os.File, error) {
-	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0) // #nosec G304 -- the path comes from the operator configuration and O_NOFOLLOW refuses symlinks
 	if err != nil {
 		if errors.Is(err, unix.ELOOP) {
 			return nil, errInsecure
@@ -74,7 +54,7 @@ func replaceFile(from, to string) error {
 // syncDir makes the rename durable. Some filesystems refuse to sync directories;
 // they offer no stronger guarantee, so that refusal is not a failure.
 func syncDir(dir string) error {
-	handle, err := os.Open(dir)
+	handle, err := os.Open(dir) // #nosec G304 -- the directory of a file this package writes, opened only to sync it
 	if err != nil {
 		return err
 	}
