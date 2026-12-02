@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 )
@@ -265,4 +266,60 @@ func ApplyOverrides(log *SARIF, overrides map[string]RuleOverride) {
 			res.Suppressions = append(res.Suppressions, SARIFSuppression{Kind: "external", Status: "accepted", Justification: o.Justification})
 		}
 	}
+}
+
+var generatedHeader = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
+
+// SuppressGenerated marks results located in generated Go files as reviewed:
+// the fix belongs to the generator, and its source is scanned instead. A file
+// counts as generated only with the standard header before its package clause.
+func SuppressGenerated(log *SARIF, workspace string) {
+	generated := map[string]bool{}
+	for i := range log.Runs {
+		for j := range log.Runs[i].Results {
+			res := &log.Runs[i].Results[j]
+			if len(res.Locations) == 0 || res.Locations[0].PhysicalLocation == nil || res.Locations[0].PhysicalLocation.ArtifactLocation == nil {
+				continue
+			}
+			uri := res.Locations[0].PhysicalLocation.ArtifactLocation.URI
+			is, seen := generated[uri]
+			if !seen {
+				is = isGeneratedGo(workspace, uri)
+				generated[uri] = is
+			}
+			if is {
+				res.Suppressions = append(res.Suppressions, SARIFSuppression{Kind: "external", Status: "accepted", Justification: "generated file"})
+			}
+		}
+	}
+}
+
+func isGeneratedGo(workspace, uri string) bool {
+	if !strings.HasSuffix(uri, ".go") || checkLocation(uri, workspace) != nil {
+		return false
+	}
+	decoded, err := url.PathUnescape(uri)
+	if err != nil {
+		return false
+	}
+	path, err := ConfinedPath(workspace, decoded)
+	if err != nil {
+		return false
+	}
+	f, err := os.Open(path) // #nosec G304 -- confined to the workspace by ConfinedPath
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if strings.HasPrefix(line, "package ") {
+			return false
+		}
+		if generatedHeader.MatchString(line) {
+			return true
+		}
+	}
+	return false
 }

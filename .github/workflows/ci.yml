@@ -265,8 +265,12 @@ jobs:
         with:
           go-version-file: go.mod
       # Built from its module at a fixed version, verified by the Go checksum
-      # database; the same version runs locally through task mutation.
+      # database; the same version runs locally through task mutation. It needs
+      # Go 1.27 to build, so only the tool uses that toolchain: the mutants
+      # still run on the toolchain of go.mod.
       - name: Install gremlins
+        env:
+          GOTOOLCHAIN: go1.27.4
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0
       - name: Mutate the package
         run: gremlins unleash --timeout-coefficient 5 --output "$RUNNER_TEMP/mutation.json" "./${{ matrix.package }}"
@@ -379,11 +383,16 @@ jobs:
           ARCHIVE: ${{ matrix.archive }}
         run: |
           file="$(ls dist/comporta_*_"$ARCHIVE")"
-          line="$(grep " $(basename "$file")\$" dist/comporta_*_checksums.txt)"
-          if command -v sha256sum > /dev/null; then
-            (cd dist && echo "$line" | sha256sum --check --strict)
+          want="$(grep " $(basename "$file")\$" dist/comporta_*_checksums.txt | cut -d' ' -f1)"
+          # macOS ships a BSD sha256sum without --strict, so the digest is compared directly.
+          if command -v shasum > /dev/null; then
+            got="$(shasum -a 256 "$file" | cut -d' ' -f1)"
           else
-            (cd dist && echo "$line" | shasum -a 256 --check --strict)
+            got="$(sha256sum "$file" | cut -d' ' -f1)"
+          fi
+          if [ -z "$want" ] || [ "$got" != "$want" ]; then
+            echo "checksum mismatch for $file: $got, expected $want"
+            exit 1
           fi
           mkdir smoke
           case "$file" in

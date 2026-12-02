@@ -273,6 +273,7 @@ func sarif(paths []string, workspace, rules string) (*qualitygate.Result, error)
 			return nil, fmt.Errorf("%s: %w", p, err)
 		}
 		qualitygate.ApplyOverrides(log, overrides)
+		qualitygate.SuppressGenerated(log, workspace)
 		r := qualitygate.CheckSARIF(log, workspace)
 		tools = append(tools, r.Tool)
 		merged.Passed = merged.Passed && r.Passed

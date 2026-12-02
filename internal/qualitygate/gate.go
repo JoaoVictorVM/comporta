@@ -97,8 +97,11 @@ func ConfinedPath(root, p string) (string, error) {
 	if strings.ContainsRune(p, 0) {
 		return "", errors.New("path contains a NUL byte")
 	}
-	slashed := filepath.ToSlash(p)
-	if filepath.IsAbs(p) || strings.HasPrefix(slashed, "/") || filepath.VolumeName(p) != "" {
+	// Reports may come from another OS, so Windows forms are refused on every
+	// platform, not only where filepath recognizes them.
+	slashed := strings.ReplaceAll(p, `\`, "/")
+	driveLetter := len(slashed) >= 2 && slashed[1] == ':' && ('a' <= slashed[0]|0x20 && slashed[0]|0x20 <= 'z')
+	if filepath.IsAbs(p) || strings.HasPrefix(slashed, "/") || filepath.VolumeName(p) != "" || driveLetter {
 		return "", fmt.Errorf("path %q is absolute", p)
 	}
 	for _, part := range strings.Split(slashed, "/") {
