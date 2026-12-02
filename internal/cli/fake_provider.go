@@ -94,6 +94,8 @@ func runFakeProvider(ctx context.Context, out streams, address string, options f
 	if err := server.Shutdown(drain); err != nil {
 		_ = server.Close()
 	}
-	<-served
+	if err := <-served; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
 	return nil
 }

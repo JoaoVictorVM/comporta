@@ -100,7 +100,7 @@ func (x *secretScan) aws() error {
 			return err
 		}
 		end := at + 4 + awsBody
-		if (at > 0 && isAlnum(s[at-1])) || end > len(s) || (end < len(s) && isAlnum(s[end])) {
+		if alnumAt(s, at-1) || end > len(s) || alnumAt(s, end) {
 			continue
 		}
 		valid := true

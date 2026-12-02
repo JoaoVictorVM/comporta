@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"strings"
-	"time"
 
 	"github.com/JoaoVictorVM/comporta/internal/storage"
 )
@@ -61,19 +60,16 @@ func (s *Store) Records(ctx context.Context, f storage.RecordFilter) (storage.Re
 	if db == nil {
 		db = s.db
 	}
-	rows, err := db.QueryContext(ctx, `SELECT record_json,started_at,request_id,attempt_index FROM requests WHERE (?='' OR app_name=?) AND (?='' OR (user_hash=? AND anonymous=?)) AND started_at>=? AND started_at<? AND (started_at,request_id,attempt_index)>(?,?,?) ORDER BY started_at,request_id,attempt_index LIMIT ?`, f.AppName, f.AppName, f.UserHash, f.UserHash, f.Anonymous, from, until, afterTime, after.RequestID, after.AttemptIndex, limit+1)
+	rows, err := db.QueryContext(ctx, `SELECT record_json FROM requests WHERE (?='' OR app_name=?) AND (?='' OR (user_hash=? AND anonymous=?)) AND started_at>=? AND started_at<? AND (started_at,request_id,attempt_index)>(?,?,?) ORDER BY started_at,request_id,attempt_index LIMIT ?`, f.AppName, f.AppName, f.UserHash, f.UserHash, f.Anonymous, from, until, afterTime, after.RequestID, after.AttemptIndex, limit+1)
 	if err != nil {
 		return page, storage.ErrUnavailable
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var data string
-		var micros int64
-		var cursor storage.RecordCursor
-		if err = rows.Scan(&data, &micros, &cursor.RequestID, &cursor.AttemptIndex); err != nil {
+		if err = rows.Scan(&data); err != nil {
 			return page, storage.ErrUnavailable
 		}
-		cursor.StartedAt = time.UnixMicro(micros).UTC()
 		if len(page.Records) == limit {
 			last := page.Records[len(page.Records)-1]
 			page.Next = &storage.RecordCursor{StartedAt: last.StartedAt, RequestID: last.RequestID, AttemptIndex: last.AttemptIndex}

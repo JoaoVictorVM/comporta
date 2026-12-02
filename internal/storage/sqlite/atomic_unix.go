@@ -36,13 +36,13 @@ func ensurePrivateDir(dir string) error {
 }
 
 func createPrivateFile(path string) (*os.File, error) {
-	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, privateFileMode)
+	return os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, privateFileMode) // #nosec G304 -- the path comes from the operator configuration and O_NOFOLLOW refuses symlinks
 }
 
 // openPrivate opens without following links and checks the opened handle, so the
 // file inspected is the file read. O_NONBLOCK keeps a planted FIFO from hanging.
 func openPrivate(path string) (*os.File, error) {
-	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	file, err := os.OpenFile(path, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0) // #nosec G304 -- the path comes from the operator configuration and O_NOFOLLOW refuses symlinks
 	if err != nil {
 		if errors.Is(err, unix.ELOOP) {
 			return nil, errInsecure

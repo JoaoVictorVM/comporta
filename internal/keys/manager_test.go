@@ -60,8 +60,11 @@ func startManager(t *testing.T, store *Store, newWatcher func() (fsWatcher, erro
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan error, 1)
-	go func() { stopped <- manager.Run(ctx) }()
+	stopped := make(chan struct{})
+	go func() {
+		_ = manager.Run(ctx)
+		close(stopped)
+	}()
 	t.Cleanup(func() {
 		cancel()
 		select {

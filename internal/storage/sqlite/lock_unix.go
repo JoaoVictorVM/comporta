@@ -10,7 +10,7 @@ import (
 )
 
 func openLockFile(path string) (*os.File, error) {
-	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW|unix.O_NONBLOCK, privateFileMode)
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW|unix.O_NONBLOCK, privateFileMode) // #nosec G304 -- the path comes from the operator configuration and O_NOFOLLOW refuses symlinks
 	if err != nil {
 		if errors.Is(err, unix.ELOOP) {
 			return nil, errInsecure
