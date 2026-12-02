@@ -272,8 +272,13 @@ jobs:
         env:
           GOTOOLCHAIN: go1.27.4
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.7.0
+      # A mutant can turn a bounded loop into one that allocates forever, and
+      # the runner dies before gremlins' timeout. The address space cap makes
+      # that test fail instead, which counts the mutant as killed.
       - name: Mutate the package
-        run: gremlins unleash --timeout-coefficient 5 --output "$RUNNER_TEMP/mutation.json" "./${{ matrix.package }}"
+        run: |
+          ulimit -v 8000000
+          gremlins unleash --workers 2 --timeout-coefficient 5 --output "$RUNNER_TEMP/mutation.json" "./${{ matrix.package }}"
       - name: Require a 70% score
         run: >-
           go run ./cmd/qualitygate mutation
