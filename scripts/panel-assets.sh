@@ -7,7 +7,7 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-templ_version=v0.3.906
+templ_version=v0.3.1118
 tailwind_version=v4.3.5
 
 case "$(uname -s)-$(uname -m)" in
