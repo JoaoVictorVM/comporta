@@ -32,6 +32,11 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    # A new Go minor also changes go.mod and what CI tests, so it is upgraded on
+    # purpose in its own change. Only patch releases of the image arrive here.
+    ignore:
+      - dependency-name: golang
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
     groups:
       docker:
         patterns: ["*"]
