@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/bits"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -270,7 +271,10 @@ func (m *Manager) activate(app string, z *zone, at time.Time) {
 		b.unknown = b.unknown || seed.unknown
 		b.dirty = true
 	}
-	m.logger.Info("app timezone change applied to limits", "app", app, "timezone", z.pending)
+	// The app name can come from a panel query; stripping line breaks keeps
+	// any handler, not only the JSON one used in production, from forging lines.
+	safeApp := strings.ReplaceAll(strings.ReplaceAll(app, "\r", ""), "\n", "")
+	m.logger.Info("app timezone change applied to limits", "app", safeApp, "timezone", z.pending)
 	z.active, z.pending, z.activateAt = z.pending, "", time.Time{}
 }
 
