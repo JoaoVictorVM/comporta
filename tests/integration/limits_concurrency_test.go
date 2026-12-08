@@ -108,8 +108,14 @@ func TestFiveHundredConcurrentBudgetOneHundredRuns(t *testing.T) {
 			t.Fatalf("round %d: reservations left after every call ended: %+v", round, view)
 		}
 		hash := subject.Hash
-		if spent := gw.dailyCost(storage.Filter{UserHash: hash}); spent != view.Used {
-			t.Fatalf("round %d: budget %d disagrees with usage %d", round, view.Used, spent)
+		if view.RenewsAt == nil {
+			t.Fatalf("round %d: daily budget without a renewal time: %+v", round, view)
+		}
+		// A round that crosses midnight UTC charges two days, and the budget only
+		// shows the current one, so compare it with that day's usage alone.
+		day := view.RenewsAt.Add(-time.Nanosecond).UTC().Format(time.DateOnly)
+		if spent := gw.dailyCost(storage.Filter{UserHash: hash, Since: day, Until: day}); spent != view.Used {
+			t.Fatalf("round %d: budget %d disagrees with usage %d on %s", round, view.Used, spent, day)
 		}
 		largest := maxReservation(t, gw, hash)
 		overshoot := view.Used - budget
