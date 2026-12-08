@@ -13,7 +13,7 @@ import (
 	"github.com/JoaoVictorVM/comporta/internal/panel"
 )
 
-//go:generate go run github.com/a-h/templ/cmd/templ@v0.3.906 generate
+//go:generate go run github.com/a-h/templ/cmd/templ@v0.3.1118 generate
 
 // Views implements panel.Views.
 type Views struct{}
