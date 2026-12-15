@@ -401,7 +401,7 @@ jobs:
           fi
           mkdir smoke
           case "$file" in
-            *.zip) unzip -q "$file" -d smoke; bin=smoke/comporta.exe ;;
+            *.zip) python -m zipfile -e "$file" smoke; bin=smoke/comporta.exe ;;
             *) tar -xzf "$file" -C smoke; bin=smoke/comporta ;;
           esac
           "$bin" config validate examples/comporta.yaml
