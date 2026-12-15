@@ -181,6 +181,9 @@ type AlertStore interface {
 	FinishAlertDelivery(ctx context.Context, deliveryID, token string, result AlertResult, now time.Time) error
 	ReleaseAlertDelivery(ctx context.Context, deliveryID, token string) error
 	AlertRecord(ctx context.Context, requestID string, attempt int) (Record, error)
+	// AlertSettlementPending reports whether the attempt still holds an open
+	// reservation, so its cost is not in the confirmed spend yet.
+	AlertSettlementPending(ctx context.Context, requestID string, attempt int) (bool, error)
 	AlertBudgets(ctx context.Context, app, scope, subject string, anonymous bool, at time.Time) ([]AlertBudget, error)
 	CountAlertEvents(ctx context.Context, app string, kind events.Type, from, until time.Time) (int64, error)
 	UsageBuckets(ctx context.Context, from, until time.Time) ([]UsageBucket, error)

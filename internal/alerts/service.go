@@ -149,6 +149,10 @@ func errorCategory(err error) string {
 	return "unavailable"
 }
 
+// errSettlementPending leaves an input claimed: it is evaluated again when its
+// lease ends.
+var errSettlementPending = errors.New("settlement pending")
+
 // ProcessInputs claims a batch of inputs and turns each into occurrences and
 // deliveries. It returns how many inputs were finished.
 func (s *Service) ProcessInputs(ctx context.Context) (int, error) {
@@ -162,6 +166,9 @@ func (s *Service) ProcessInputs(ctx context.Context) (int, error) {
 		err := s.processInput(ctx, in)
 		if err == nil {
 			done++
+			continue
+		}
+		if errors.Is(err, errSettlementPending) {
 			continue
 		}
 		// Whatever was not finished goes back to pending at once instead of
@@ -181,7 +188,19 @@ func (s *Service) ProcessInputs(ctx context.Context) (int, error) {
 // processInput captures the configuration before deriving and checks it again
 // before committing, so no delivery is expanded for a set of channels that
 // was replaced in between.
+//
+// A completion whose settlement failed to persist is recorded before its cost
+// counts. No sweep covers the budgets of a user, so finishing that input would
+// lose the alert if the user sent nothing else.
 func (s *Service) processInput(ctx context.Context, in storage.AlertInput) error {
+	pending := false
+	if in.Event != nil && in.Event.Type == events.RequestCompleted {
+		var err error
+		// Read before the spend: a settlement that lands in between is counted.
+		if pending, err = s.o.Store.AlertSettlementPending(ctx, in.Event.RequestID, in.Event.Payload.AttemptIndex); err != nil {
+			return err
+		}
+	}
 	for attempt := 0; ; attempt++ {
 		snapshot := s.o.Source.Capture()
 		occurrences, err := s.evaluator.Input(ctx, snapshot, in)
@@ -190,6 +209,12 @@ func (s *Service) processInput(ctx context.Context, in storage.AlertInput) error
 		}
 		if s.o.Source.Capture().Generation() != snapshot.Generation() && attempt < 3 {
 			continue
+		}
+		if pending {
+			if err = s.o.Store.RecordAlertOccurrences(ctx, occurrences, ChannelRefs(snapshot.Alerts()), s.o.Now()); err != nil {
+				return err
+			}
+			return errSettlementPending
 		}
 		if err = s.o.Store.CompleteAlertInput(ctx, in.EventID, in.ClaimToken, occurrences, ChannelRefs(snapshot.Alerts()), s.o.Now()); err != nil {
 			return err

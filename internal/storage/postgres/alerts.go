@@ -352,6 +352,14 @@ func (s *Store) AlertRecord(ctx context.Context, requestID string, attempt int) 
 	return r, err
 }
 
+func (s *Store) AlertSettlementPending(ctx context.Context, requestID string, attempt int) (bool, error) {
+	var pending bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM limit_reservations WHERE request_id=$1 AND attempt_index=$2 AND state='reserved')`, requestID, attempt).Scan(&pending); err != nil {
+		return false, storage.ErrUnavailable
+	}
+	return pending, nil
+}
+
 // AlertBudgets reads the checkpoint and the ledger written after it in one
 // repeatable read transaction, so a concurrent checkpoint is seen whole or
 // not at all.

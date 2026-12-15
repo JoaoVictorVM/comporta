@@ -43,7 +43,7 @@ Deliveries use a dedicated client: it never follows a redirect, ignores `HTTP_PR
 | `config_reload_failed` | A changed configuration file is rejected; the previous configuration stays in force | UTC quarter hour |
 | `fail_open` | Limit state cannot be verified for an app whose fail mode is `fail_open`. Apps in `fail_closed` refuse requests instead and are not alerted | App and UTC quarter hour |
 
-Budgets use confirmed spend, the settled cost of finished requests, never reservations of requests still running. The windows are the budget windows, in the budget's timezone. Startup and every applied reload evaluate the current spend of every app again, so a lowered budget or a new threshold alerts without waiting for traffic; an alert already sent is not repeated. Historical events from before alerts were enabled are not replayed.
+Budgets use confirmed spend, the settled cost of finished requests, never reservations of requests still running. The windows are the budget windows, in the budget's timezone. Startup and every applied reload evaluate the current spend of every app again, so a lowered budget or a new threshold alerts without waiting for traffic; an alert already sent is not repeated. When the store fails to save the settled cost of a request, the request is evaluated again every 30 seconds until the cost is saved, so its alert is late, never lost. Historical events from before alerts were enabled are not replayed.
 
 ## Payload of the generic webhook
 

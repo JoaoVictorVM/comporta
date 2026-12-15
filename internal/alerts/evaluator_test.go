@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/JoaoVictorVM/comporta/internal/events"
+	"github.com/JoaoVictorVM/comporta/internal/limits"
 	"github.com/JoaoVictorVM/comporta/internal/storage"
 )
 
@@ -74,6 +75,41 @@ func TestBudgetWindowsAndUserScope(t *testing.T) {
 	slices.Sort(windows)
 	if !slices.Equal(windows, []string{"2026-11-23T00:00:00Z", "2026-11-24T00:00:00Z"}) {
 		t.Fatalf("user windows %v", windows)
+	}
+}
+
+func TestUserBudgetWaitsForLateSettlement(t *testing.T) {
+	e := newEnv(t, defaults, nil)
+	ctx := context.Background()
+	r := e.record(userA, 900_000)
+	policy, _ := limits.PolicyFor(e.manager.Capture(), "bot")
+	h, d, err := e.limits.Reserve(policy, limits.Request{RequestID: r.RequestID, AttemptIndex: 1, Subject: limits.Subject{App: "bot", Hash: userA}, Operation: limits.OperationGeneration, EstimatedTokens: 10, ReservedCost: r.ReservedCost},
+		func(res storage.Reservation) (int64, error) { return e.store.AdmitReserved(ctx, r, res) })
+	if err != nil || !d.Allowed {
+		t.Fatal(err, d.Primary)
+	}
+	// The completion is durable and its settlement is not.
+	if err = e.store.Commit(ctx, []storage.Record{r}); err != nil {
+		t.Fatal(err)
+	}
+	e.process()
+	if got := e.byTrigger(TriggerBudget); len(got) != 0 {
+		t.Fatalf("reserved spend alerted: %+v", got)
+	}
+	if err = e.limits.Settle(h, limits.Usage{Cost: r.Cost, Tokens: 10, Complete: true}, func(st storage.Settlement) (int64, error) {
+		return e.store.SettleReservation(ctx, st)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.at(e.clock.Now().Add(ClaimLease))
+	e.process()
+	e.at(e.clock.Now().Add(ClaimLease))
+	e.process()
+	if got := thresholds(e.byTrigger(TriggerBudget), "user"); len(got) != 2 || got[0] != 50 || got[1] != 80 {
+		t.Fatalf("user thresholds %v", got)
+	}
+	if backlog, err := e.store.AlertBacklog(ctx, e.clock.Now()); err != nil || backlog.PendingInputs != 0 {
+		t.Fatalf("input not finished: %+v %v", backlog, err)
 	}
 }
 
