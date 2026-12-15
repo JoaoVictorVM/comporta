@@ -43,14 +43,18 @@ func TestCacheCanaryPersistedChannels(t *testing.T) {
 	run.markConstructor("AnthropicBody")
 	run.markConstructor("AnthropicStreamBody")
 	user := testkit.UserMarker()
+	sent := 0
 	for _, body := range []string{cacheable(testkit.AnthropicBody()), cacheable(testkit.AnthropicStreamBody())} {
 		for range 2 {
 			if status := g.send("cache", "/v1/messages", g.key, user, body); status != http.StatusOK {
 				t.Fatalf("status %d", status)
 			}
+			// The client has the answer before it is stored: a repeat sent at
+			// once could miss the cache.
+			sent++
+			waitForRecords(t, g, sent)
 		}
 	}
-	waitForRecords(t, g, 4)
 	g.stop()
 	if n := countRows(t, g, `SELECT count(*) FROM requests WHERE outcome='cached' AND cost_microusd=0`); n != 2 {
 		t.Fatalf("positive control: %d cached records", n)
@@ -69,12 +73,12 @@ func TestSharedCacheDoesNotPersistIdentity(t *testing.T) {
 	defer g.stop()
 	run.markConstructor("AnthropicBody")
 	body := cacheable(testkit.AnthropicBody())
-	for _, user := range []string{testkit.UserMarker(), testkit.UserMarker() + "-b"} {
+	for i, user := range []string{testkit.UserMarker(), testkit.UserMarker() + "-b"} {
 		if status := g.send("cache-shared", "/v1/messages", g.key, user, body); status != http.StatusOK {
 			t.Fatalf("status %d", status)
 		}
+		waitForRecords(t, g, i+1)
 	}
-	waitForRecords(t, g, 2)
 	g.stop()
 	if n := countRows(t, g, `SELECT count(DISTINCT user_hash) FROM requests WHERE app_name='bot'`); n != 2 {
 		t.Fatalf("positive control: %d pseudonyms", n)

@@ -64,7 +64,7 @@ func Prepare(ctx context.Context, dir string) (*Store, error) {
 	s := &Store{lock: lock, dir: dir}
 	for _, name := range []string{"usage.sqlite", "usage.sqlite-wal", "usage.sqlite-shm"} {
 		path := filepath.Join(dir, name)
-		file, err := openPrivate(path)
+		err := checkPrivate(path)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -72,7 +72,6 @@ func Prepare(ctx context.Context, dir string) (*Store, error) {
 			s.Close()
 			return nil, errInsecure
 		}
-		file.Close()
 	}
 	return s, nil
 }

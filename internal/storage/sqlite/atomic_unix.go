@@ -56,11 +56,27 @@ func openPrivate(path string) (*os.File, error) {
 	return file, nil
 }
 
+// checkPrivate inspects a database file without opening it. POSIX drops every
+// lock a process holds on a file when any of its descriptors closes, so opening
+// one here would release the locks of SQLite, and the next process to read the
+// database would reset the shared memory still in use.
+func checkPrivate(path string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	return checkPrivateInfo(info)
+}
+
 func checkPrivateHandle(file *os.File) error {
 	info, err := file.Stat()
 	if err != nil {
 		return err
 	}
+	return checkPrivateInfo(info)
+}
+
+func checkPrivateInfo(info fs.FileInfo) error {
 	if !info.Mode().IsRegular() || info.Mode().Perm()&broaderThanUser != 0 {
 		return errInsecure
 	}

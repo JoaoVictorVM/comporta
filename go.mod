@@ -1,6 +1,6 @@
 module github.com/JoaoVictorVM/comporta
 
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/a-h/templ v0.3.1118
@@ -20,7 +20,7 @@ require (
 	go.opentelemetry.io/proto/otlp v1.11.1
 	go.uber.org/goleak v1.3.0
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.50.0
 	google.golang.org/protobuf v1.36.12
 	modernc.org/sqlite v1.64.0

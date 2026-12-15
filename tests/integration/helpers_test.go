@@ -74,17 +74,20 @@ func (c *resultCollector) waitCount(t testing.TB, want int) {
 	t.Helper()
 	// Hundreds of concurrent conclusions are written to SQLite before their
 	// results arrive; a loaded CI machine needs more than a few seconds.
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(2 * time.Minute)
 	for time.Now().Before(deadline) {
-		c.mu.Lock()
-		count := len(c.results)
-		c.mu.Unlock()
-		if count >= want {
+		if c.count() >= want {
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatal("attempt completion barrier not reached")
+	t.Fatalf("attempt completion barrier not reached: %d of %d results", c.count(), want)
+}
+
+func (c *resultCollector) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.results)
 }
 
 // gateway is a complete service: managers, both listeners, a fake upstream.
@@ -442,6 +445,13 @@ func (g *gateway) call(path, key, body string) (*http.Response, string) {
 	data, err := io.ReadAll(response.Body)
 	if err != nil {
 		g.t.Fatal(err)
+	}
+	// The answer reaches the client before its capture is stored or discarded,
+	// so a request sent right after it would race with the cache.
+	if g.cache != nil {
+		for deadline := time.Now().Add(5 * time.Second); g.cache.Stats().Builders != 0 && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
 	}
 	return response, string(data)
 }

@@ -110,7 +110,7 @@ func TestCacheDisabledByDefault(t *testing.T) {
 // settled waits for the captures still open to end: the client can read the
 // answer before the operation that produced it discards or publishes its
 // capture.
-func settled(t *testing.T, cache *responsecache.Cache) responsecache.Stats {
+func settled(t testing.TB, cache *responsecache.Cache) responsecache.Stats {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {

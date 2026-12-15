@@ -104,6 +104,12 @@ func TestFiveHundredConcurrentBudgetOneHundredRuns(t *testing.T) {
 		gw.results.waitCount(t, finished)
 		subject := gw.userSubject(user)
 		view := gw.limitView(subject, "apps.bot.per_user.budget.usd_per_day")
+		// A settlement that a slow disk refuses keeps its reservation until the
+		// limit worker retries it, every few seconds.
+		for deadline := time.Now().Add(time.Minute); view.Reserved != 0 && time.Now().Before(deadline); {
+			time.Sleep(50 * time.Millisecond)
+			view = gw.limitView(subject, "apps.bot.per_user.budget.usd_per_day")
+		}
 		if view.Reserved != 0 {
 			t.Fatalf("round %d: reservations left after every call ended: %+v", round, view)
 		}

@@ -12,25 +12,37 @@ import (
 	"github.com/JoaoVictorVM/comporta/internal/fakeprovider"
 )
 
-// spendUntil sends small requests until an alert of the trigger arrives or the
-// budget refuses one, and returns how many were admitted.
-func spendUntil(t *testing.T, g *gateway, key string, h *hookReceiver, done func() bool) int {
+// spend sends one small request and waits for its accounting, which ends after
+// the client has the answer. Without the wait the next request competes with a
+// reservation still open and can be refused before the threshold is reached.
+func spend(t *testing.T, g *gateway, key string) (int, string) {
 	t.Helper()
-	admitted := 0
-	for range 60 {
-		response, body := g.call("/v1/messages", key, smallBody)
-		if response.StatusCode == http.StatusTooManyRequests {
-			break
-		}
-		if response.StatusCode != http.StatusOK {
-			t.Fatalf("status %d %s", response.StatusCode, body)
-		}
-		admitted++
-		if done() {
-			break
+	before := g.results.count()
+	response, body := g.call("/v1/messages", key, smallBody)
+	if response.StatusCode == http.StatusOK {
+		g.results.waitCount(t, before+1)
+	}
+	return response.StatusCode, body
+}
+
+// spendUntil sends small requests until an alert of the trigger arrives or the
+// spent budget refuses one.
+func spendUntil(t *testing.T, g *gateway, key string, done func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(time.Minute)
+	for !done() {
+		status, body := spend(t, g, key)
+		switch {
+		case status == http.StatusOK:
+		case status == http.StatusTooManyRequests && strings.Contains(body, `"budget_reserved"`) && time.Now().Before(deadline):
+			// A settlement that a slow disk refused is retried by the limit worker.
+			time.Sleep(50 * time.Millisecond)
+		case status == http.StatusTooManyRequests && strings.Contains(body, `"budget_exceeded"`):
+			return
+		default:
+			t.Fatalf("status %d %s", status, body)
 		}
 	}
-	return admitted
 }
 
 func eighty(h *hookReceiver) func() bool {
@@ -42,12 +54,12 @@ func TestDailyBudgetEightyPercentOncePerChannel(t *testing.T) {
 	g := startAlertGateway(t, h, "[80]", gatewayOptions{edit: withBot("    budget: {usd_per_day: 0.001}\n")}, fakeprovider.Options{})
 	key := g.createKey("bot").Key.Reveal()
 	// Below 80% nothing is sent.
-	g.call("/v1/messages", key, smallBody)
+	spend(t, g, key)
 	time.Sleep(300 * time.Millisecond)
 	if h.count("/hook") != 0 {
 		t.Fatal("alert below the threshold")
 	}
-	spendUntil(t, g, key, h, eighty(h))
+	spendUntil(t, g, key, eighty(h))
 	eventually(t, 60*time.Second, "80% alert on both channels", func() bool {
 		return len(h.payloads(alerts.TriggerBudget)) == 1 && h.texts("reached 80% of its daily budget") == 1
 	})
@@ -68,7 +80,7 @@ func TestPerUserBudgetUsesHash(t *testing.T) {
 	key := g.createKey("bot").Key.Reveal()
 	const raw = "customer-4242"
 	g.userHeader = raw
-	spendUntil(t, g, key, h, eighty(h))
+	spendUntil(t, g, key, eighty(h))
 	eventually(t, 60*time.Second, "per-user 80% alert", func() bool { return len(h.payloads(alerts.TriggerBudget)) == 1 })
 	hash, err := g.identity.LookupHash("bot", raw)
 	if err != nil {
@@ -91,7 +103,7 @@ func TestBudgetRestartDoesNotRepeat(t *testing.T) {
 	h := newHookReceiver(t)
 	g := startAlertGateway(t, h, "[50, 80]", gatewayOptions{edit: withBot("    budget: {usd_per_day: 0.001}\n")}, fakeprovider.Options{})
 	key := g.createKey("bot").Key.Reveal()
-	spendUntil(t, g, key, h, func() bool { return len(h.payloads(alerts.TriggerBudget)) >= 2 })
+	spendUntil(t, g, key, func() bool { return len(h.payloads(alerts.TriggerBudget)) >= 2 })
 	eventually(t, 60*time.Second, "50% and 80% alerts", func() bool { return len(h.payloads(alerts.TriggerBudget)) == 2 })
 	// Another life of the worker over the same store: inputs, the budget sweep
 	// and deliveries find nothing new.

@@ -213,6 +213,7 @@ func TestResponseCacheAppIsolation(t *testing.T) {
 func TestResponseCacheTemperatureEligibility(t *testing.T) {
 	gw := startCacheGateway(t, cacheOn, fakeprovider.Options{}, gatewayOptions{})
 	key := gw.createKey("bot").Key.Reveal()
+	sent := 0
 	for _, body := range []string{
 		gptBody,
 		testkit.WithField(gptBody, `"temperature":0.2`),
@@ -223,6 +224,9 @@ func TestResponseCacheTemperatureEligibility(t *testing.T) {
 			if response, _ := gw.call("/v1/chat/completions", key, body); response.Header.Get("X-Comporta-Cache") != "" {
 				t.Fatalf("cached without temperature 0: %s", body)
 			}
+			// Each call holds a concurrency slot until its accounting ends.
+			sent++
+			gw.results.waitCount(t, sent)
 		}
 	}
 	if calls := gw.providerCalls(); calls != 8 {

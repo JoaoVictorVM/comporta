@@ -198,6 +198,11 @@ func (f *fixture) do(request *http.Request) (*http.Response, string) {
 	if err != nil {
 		f.t.Fatalf("reading the response: %v", err)
 	}
+	// The answer reaches the client before its capture is stored or discarded,
+	// so a request sent right after it would race with the cache.
+	if f.handler.cache != nil {
+		settled(f.t, f.handler.cache)
+	}
 	return response, string(data)
 }
 

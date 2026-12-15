@@ -84,7 +84,7 @@ func TestPolicyPathsDoNotPersistContentOrRawIdentity(t *testing.T) {
 // policy apps, so the scan covers them.
 func waitForRecords(t *testing.T, g *liveGateway, want int) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for {
 		reader, err := sqlite.OpenReader(context.Background(), filepath.Join(g.dir, "data"))
 		if err != nil {

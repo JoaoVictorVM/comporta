@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Comporta is in development. Security fixes go to the latest release only; there are no maintained older branches.
+Security fixes go to the latest release only; there are no maintained older branches.
 
 | Version | Supported |
 |---|---|

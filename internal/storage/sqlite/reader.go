@@ -16,13 +16,12 @@ func OpenReader(ctx context.Context, dir string) (*Store, error) {
 
 func openReader(ctx context.Context, dir string, owned bool) (*Store, error) {
 	path := filepath.Join(dir, "usage.sqlite")
-	f, err := openPrivate(path)
-	if err != nil {
+	if err := checkPrivate(path); err != nil {
 		return nil, storage.ErrUnavailable
 	}
-	f.Close()
 	var lock *os.File
 	if !owned {
+		var err error
 		lock, err = openPrivate(filepath.Join(dir, "usage.lock"))
 		if err != nil {
 			return nil, storage.ErrUnavailable
@@ -47,14 +46,13 @@ func openReader(ctx context.Context, dir string, owned bool) (*Store, error) {
 	}
 	wal, shm := false, false
 	for _, name := range []string{"usage.sqlite-wal", "usage.sqlite-shm"} {
-		file, err := openPrivate(filepath.Join(dir, name))
+		err := checkPrivate(filepath.Join(dir, name))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return fail(errInsecure)
 		}
-		file.Close()
 		if name == "usage.sqlite-wal" {
 			wal = true
 		} else {
