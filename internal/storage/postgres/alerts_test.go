@@ -145,9 +145,15 @@ func TestPostgresUsageFiveMinuteExactlyOnce(t *testing.T) {
 	if _, err := s.AdmitReserved(ctx, r, reservation(r)); err != nil {
 		t.Fatal(err)
 	}
+	if pending, err := s.AlertSettlementPending(ctx, r.RequestID, r.AttemptIndex); err != nil || !pending {
+		t.Fatalf("open reservation: pending %t %v", pending, err)
+	}
 	done := completed(r)
 	if _, err := s.CompleteSettled(ctx, done, settlement(done)); err != nil {
 		t.Fatal(err)
+	}
+	if pending, err := s.AlertSettlementPending(ctx, r.RequestID, r.AttemptIndex); err != nil || pending {
+		t.Fatalf("settled reservation: pending %t %v", pending, err)
 	}
 	for range 2 {
 		if err := s.Commit(ctx, []storage.Record{done}); err != nil {

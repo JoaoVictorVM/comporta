@@ -5,11 +5,15 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/JoaoVictorVM/comporta/internal/alerts"
 	"github.com/JoaoVictorVM/comporta/internal/fakeprovider"
+	"github.com/JoaoVictorVM/comporta/internal/limits"
+	"github.com/JoaoVictorVM/comporta/internal/storage"
+	"github.com/JoaoVictorVM/comporta/internal/storage/sqlite"
 )
 
 // spend sends one small request and waits for its accounting, which ends after
@@ -119,5 +123,77 @@ func TestBudgetRestartDoesNotRepeat(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if n := len(h.payloads(alerts.TriggerBudget)); n != 2 || h.texts("of its daily budget") != 2 {
 		t.Fatalf("budget alerts %d after restart", n)
+	}
+}
+
+// blockedSettlement refuses every settlement while blocked, as a storage outage
+// would: the completion is recorded and its reservation stays open.
+type blockedSettlement struct {
+	storage.LimitStore
+	blocked atomic.Bool
+}
+
+func (b *blockedSettlement) CompleteSettled(ctx context.Context, r storage.Record, st storage.Settlement) (int64, error) {
+	if b.blocked.Load() {
+		return 0, storage.ErrUnavailable
+	}
+	return b.LimitStore.CompleteSettled(ctx, r, st)
+}
+
+func (b *blockedSettlement) SettleReservation(ctx context.Context, st storage.Settlement) (int64, error) {
+	if b.blocked.Load() {
+		return 0, storage.ErrUnavailable
+	}
+	return b.LimitStore.SettleReservation(ctx, st)
+}
+
+// TestPerUserBudgetAlertSurvivesLateSettlement crosses the threshold with a call
+// whose settlement only becomes durable after its completion was read, and
+// sends nothing else: no later request of the user can trigger the alert.
+func TestPerUserBudgetAlertSurvivesLateSettlement(t *testing.T) {
+	h := newHookReceiver(t)
+	store := &blockedSettlement{}
+	var ahead atomic.Int64
+	g := startAlertGateway(t, h, "[80]", gatewayOptions{
+		edit: withBot("    per_user:\n      budget: {usd_per_day: 0.001}\n"),
+		wrap: func(s *sqlite.Store) storage.LimitStore { store.LimitStore = s; return store },
+		alertOptions: func(o *alerts.Options) {
+			o.Now = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+		},
+	}, fakeprovider.Options{})
+	key := g.createKey("bot").Key.Reveal()
+	const raw = "customer-4242"
+	g.userHeader = raw
+	view := func() limits.LimitView {
+		return g.limitView(g.userSubject(raw), "apps.bot.per_user.budget.usd_per_day")
+	}
+	calls := 0
+	send := func() {
+		if status, body := spend(t, g, key); status != http.StatusOK {
+			t.Fatalf("status %d %s", status, body)
+		}
+		calls++
+	}
+	send()
+	cost := view().Used
+	for view().Used+cost < 800 {
+		send()
+	}
+	store.blocked.Store(true)
+	send()
+	if n := len(g.waitRecords(t, calls)); n != calls {
+		t.Fatalf("%d of %d records", n, calls)
+	}
+	// Long enough for the worker, which polls every 50 ms, to read the completion.
+	time.Sleep(time.Second)
+	if v := view(); v.Used >= 800 || v.Reserved == 0 || len(h.payloads(alerts.TriggerBudget)) != 0 {
+		t.Fatalf("the settlement was not held back: %+v", v)
+	}
+	store.blocked.Store(false)
+	eventually(t, 30*time.Second, "retried settlement", func() bool { return view().Reserved == 0 })
+	ahead.Store(int64(alerts.ClaimLease))
+	eventually(t, 20*time.Second, "per-user alert after the settlement", func() bool { return len(h.payloads(alerts.TriggerBudget)) == 1 })
+	if p := h.payloads(alerts.TriggerBudget)[0]; p.Scope != "user" || *p.Used != view().Used {
+		t.Fatalf("payload %+v", p)
 	}
 }
