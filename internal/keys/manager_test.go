@@ -185,9 +185,8 @@ func TestInvalidOrMissingStoreDisablesAuthentication(t *testing.T) {
 			}
 			breakStore(t, store)
 			waitFor(t, 2*time.Second, "unavailable state", func() bool { return !manager.Capture().Available() })
-			if !strings.Contains(logs.String(), "key store unavailable") {
-				t.Fatalf("logs: %s", logs)
-			}
+			// The state is published before its warning is written.
+			waitFor(t, 2*time.Second, "unavailable warning", func() bool { return strings.Contains(logs.String(), "key store unavailable") })
 			count := 0
 			for range manager.Capture().Entries() {
 				count++

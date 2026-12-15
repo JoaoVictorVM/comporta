@@ -114,6 +114,7 @@ func TestCacheEmptyAfterRestart(t *testing.T) {
 	if _, hit := s.callCache("bot", "", body); hit {
 		t.Fatal("the first request is a miss")
 	}
+	s.waitStored("bot", "", true, 1)
 	if _, hit := s.callCache("bot", "", body); !hit {
 		t.Fatal("expected a hit before the restart")
 	}
@@ -136,10 +137,10 @@ func TestCacheForgetBarrier(t *testing.T) {
 	body := zeroTemp(gptBody)
 	forgotten := testkit.UserMarker()
 	s.callCache("bot", forgotten, body)
+	s.waitStored("bot", s.hash("bot", forgotten), false, 1)
 	if _, hit := s.callCache("bot", "another-user", body); !hit {
 		t.Fatal("a shared entry serves another user")
 	}
-	s.waitStored("bot", s.hash("bot", forgotten), false, 1)
 	if status, _, text := s.forget(forgotten); status != http.StatusOK {
 		t.Fatalf("forget %d %s", status, text)
 	}
@@ -170,6 +171,7 @@ func TestCacheForgetRejectsConcurrentSharedFill(t *testing.T) {
 	if _, hit := s.callCache("bot", "filler", body); hit {
 		t.Fatal("a capture that overlapped the deletion repopulated the app")
 	}
+	s.waitStored("bot", s.hash("bot", "filler"), false, 2)
 	if _, hit := s.callCache("bot", "filler", body); !hit {
 		t.Fatal("captures that start after the deletion are stored again")
 	}
@@ -179,6 +181,7 @@ func TestPauseBlocksCachedResponse(t *testing.T) {
 	s := startServedWith(t, fakeprovider.Options{}, servedCache(""))
 	body := zeroTemp(gptBody)
 	s.callCache("bot", "", body)
+	s.waitStored("bot", "", true, 1)
 	if status, body := s.admin(http.MethodPost, "/admin/v1/pause", `{"app":"bot"}`); status != http.StatusOK {
 		t.Fatalf("pause %d %s", status, body)
 	}

@@ -188,9 +188,7 @@ func TestCachedReleaseRecovery(t *testing.T) {
 	if response, _ := gw.call("/v1/chat/completions", key, body); response.Header.Get("X-Comporta-Cache") != "hit" {
 		t.Fatal("expected a hit")
 	}
-	if !flaky.failed.Load() {
-		t.Fatal("the failure was not injected")
-	}
+	eventually(t, 10*time.Second, "injected failure", flaky.failed.Load)
 	// The release stays conservatively held until the limit worker retries it;
 	// it never becomes a charge.
 	deadline := time.Now().Add(10 * time.Second)
