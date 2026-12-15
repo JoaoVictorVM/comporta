@@ -98,6 +98,16 @@ func openPrivate(path string) (*os.File, error) {
 	return os.NewFile(uintptr(handle), path), nil
 }
 
+// checkPrivate inspects a database file. Windows locks belong to the handle that
+// took them, so closing this one leaves the locks of SQLite alone.
+func checkPrivate(path string) error {
+	file, err := openPrivate(path)
+	if err != nil {
+		return err
+	}
+	return file.Close()
+}
+
 func checkPrivateHandle(handle windows.Handle) error {
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
