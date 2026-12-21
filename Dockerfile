@@ -1,11 +1,11 @@
 # Base images are pinned by digest, so that a retagged upstream image cannot change
 # what gets built. The Go version must match go.mod.
-FROM golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS datadir
+FROM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS datadir
 # The final image has no shell, so the data directory is prepared here. A new named
 # volume inherits this owner and mode.
 RUN mkdir -p /out/data && chmod 0700 /out/data
 
-FROM golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS build
+FROM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
